@@ -1,6 +1,8 @@
 #!/usr/bin/env node
+import { agQuotaReport, agStatusLine, parseAgUsage, readAgSamples, saveAgSample, type AgQuotaSample } from './antigravity-quota.ts';
 import { defaultAntigravityDir, readAntigravityHistory } from './antigravity.ts';
 import { antigravityProjectTable, burnRateLines } from './burn.ts';
+import { readConfig } from './config.ts';
 import { tuning } from './forecast.ts';
 import { parseArgs } from 'node:util';
 import { backtestReport, quotaReport } from './backtest-format.ts';
@@ -25,7 +27,7 @@ const HELP = `token-forecast: bảng chi phí token từ lịch sử Claude Code
   lenh <tên dự án>   chi phí theo từng lệnh của một dự án / hội thoại
   mo-hinh            số đầy đủ theo mô hình, để đối chiếu
   quota              % hạn mức đã dùng, theo số ghi được gần nhất (tên phụ: han-muc)
-  log-quota          dùng làm lệnh thanh trạng thái của Claude Code (tên phụ: ghi-han-muc)
+  log-quota          ghi % hạn mức từ stdin (Claude Code statusLine hoặc pipe agy usage --json) (tên phụ: ghi-han-muc)
   du-bao-thu         chạy thử dự báo trên lịch sử cũ và chấm điểm
   du-bao-moi         chạy thử cách dự báo hiện tại, so với Việc 4
   quy-doi            thử quy đổi chi phí sang % hạn mức 5 giờ
@@ -79,6 +81,25 @@ async function recordLimits(store: string): Promise<number> {
   return 0;
 }
 
+/** Ghi hạn mức Antigravity từ đầu ra JSON của `agy usage --json` pipe qua stdin (không gọi mạng). */
+async function recordAgLimits(store: string): Promise<number> {
+  let raw = '';
+  try { raw = await readStdin(); } catch { /* đầu vào quá lớn: bỏ qua */ }
+  const now = new Date();
+  const config = await readConfig(store);
+  const sample = parseAgUsage(raw, now);
+  let samples: AgQuotaSample[] = sample ? [sample] : [];
+  let failed = false;
+  try {
+    if (sample) await saveAgSample(store, sample);
+    const saved = await readAgSamples(store);
+    samples = saved.length ? saved : samples;
+  } catch { failed = true; }
+  const suffix = failed ? (config.ngon_ngu === 'vi' ? ' (không ghi được file)' : ' (cannot write file)') : '';
+  console.log(`${agStatusLine(samples, now, config.ngon_ngu)}${suffix}`);
+  return 0;
+}
+
 type Provider = 'claude' | 'antigravity';
 
 async function main(): Promise<number> {
@@ -104,8 +125,14 @@ async function main(): Promise<number> {
   }
 
   const store = values.kho ?? defaultStoreDir();
-  if (provider === 'antigravity' && (command === 'quota' || command === 'quy-doi')) {
-    console.log('Log cục bộ của Antigravity không có % hạn mức. Hãy chạy `quotacast --provider antigravity` để xem số token, tốc độ tiêu thụ và chi phí USD quy đổi.');
+  if (provider === 'antigravity' && command === 'log-quota') return recordAgLimits(store);
+  if (provider === 'antigravity' && command === 'quota') {
+    const config = await readConfig(store);
+    console.log(agQuotaReport(await readAgSamples(store), new Date(), config.ngon_ngu));
+    return 0;
+  }
+  if (provider === 'antigravity' && command === 'quy-doi') {
+    console.log('Chưa hỗ trợ quy đổi tự động cho Antigravity. Hãy ghi mốc bằng `agy usage --json | node src/cli.ts log-quota --provider antigravity` và xem bằng `quota --provider antigravity`.');
     return 0;
   }
   if (command === 'log-quota') return recordLimits(store);

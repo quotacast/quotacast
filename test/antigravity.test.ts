@@ -330,8 +330,9 @@ test('cli: cờ --provider chọn đúng nguồn dữ liệu, không ảnh hư�
   assert.match(agModels, /gemini-2\.5-flash/);
   assert.match(agModels, /gemini-unreleased-mystery/);
 
-  const agQuota = execFileSync(process.execPath, [cli, 'quota', '--provider', 'antigravity'], { encoding: 'utf8' });
-  assert.match(agQuota, /không có % hạn mức/);
+  const emptyStore = path.join(brainRoot, 'kho-rong');
+  const agQuota = execFileSync(process.execPath, [cli, 'quota', '--provider', 'antigravity', '--kho', emptyStore], { encoding: 'utf8' });
+  assert.match(agQuota, /agy usage --json/);
 
   // Claude Code mặc định và --provider claude cho kết quả y hệt nhau.
   const claudeDefault = execFileSync(process.execPath, [cli, '--dir', claudeFixtures], { encoding: 'utf8' });

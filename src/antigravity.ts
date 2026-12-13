@@ -286,10 +286,10 @@ export async function readAntigravityHistory(rootDir = defaultAntigravityDir()):
     add(project.totals, turn, usd);
     add(turn.command ? turn.command.totals : project.outside, turn, usd);
 
-    if (turn.time && usd !== null) {
+    if (turn.time) {
       timeline.push({
         time: turn.time,
-        usd,
+        usd: usd ?? 0,
         key: turn.key,
         sessionId: turn.sessionId,
         commandId: turn.command?.id ?? '',

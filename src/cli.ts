@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { agQuotaReport, agStatusLine, parseAgUsage, readAgSamples, saveAgSample, type AgQuotaSample } from './antigravity-quota.ts';
+import { agQuotaReport, parseAgUsage, readAgSamples, saveAgSample, type AgQuotaSample } from './antigravity-quota.ts';
+import { agStatusLineFull } from './antigravity-status.ts';
 import { defaultAntigravityDir, readAntigravityHistory } from './antigravity.ts';
 import { antigravityProjectTable, burnRateLines } from './burn.ts';
 import { readConfig } from './config.ts';
@@ -28,6 +29,7 @@ const HELP = `token-forecast: bảng chi phí token từ lịch sử Claude Code
   mo-hinh            số đầy đủ theo mô hình, để đối chiếu
   quota              % hạn mức đã dùng, theo số ghi được gần nhất (tên phụ: han-muc)
   log-quota          ghi % hạn mức từ stdin (Claude Code statusLine hoặc pipe agy usage --json) (tên phụ: ghi-han-muc)
+  statusline         xem nhanh thanh trạng thái 1 dòng (hạn mức + dự báo lệnh tới)
   du-bao-thu         chạy thử dự báo trên lịch sử cũ và chấm điểm
   du-bao-moi         chạy thử cách dự báo hiện tại, so với Việc 4
   quy-doi            thử quy đổi chi phí sang % hạn mức 5 giờ
@@ -82,7 +84,7 @@ async function recordLimits(store: string): Promise<number> {
 }
 
 /** Ghi hạn mức Antigravity từ đầu ra JSON của `agy usage --json` pipe qua stdin (không gọi mạng). */
-async function recordAgLimits(store: string): Promise<number> {
+async function recordAgLimits(store: string, brainDir: string): Promise<number> {
   let raw = '';
   try { raw = await readStdin(); } catch { /* đầu vào quá lớn: bỏ qua */ }
   const now = new Date();
@@ -95,8 +97,21 @@ async function recordAgLimits(store: string): Promise<number> {
     const saved = await readAgSamples(store);
     samples = saved.length ? saved : samples;
   } catch { failed = true; }
+  const report = await readAntigravityHistory(brainDir).catch(() => null);
   const suffix = failed ? (config.ngon_ngu === 'vi' ? ' (không ghi được file)' : ' (cannot write file)') : '';
-  console.log(`${agStatusLine(samples, now, config.ngon_ngu)}${suffix}`);
+  console.log(`${agStatusLineFull(samples, report, config, now).line}${suffix}`);
+  return 0;
+}
+
+/** Xem nhanh thanh trạng thái 1 dòng của Antigravity từ các mốc đã lưu và transcript cục bộ. */
+async function showAgStatusLine(store: string, brainDir: string): Promise<number> {
+  const now = new Date();
+  const [config, samples, report] = await Promise.all([
+    readConfig(store),
+    readAgSamples(store),
+    readAntigravityHistory(brainDir).catch(() => null),
+  ]);
+  console.log(agStatusLineFull(samples, report, config, now).line);
   return 0;
 }
 
@@ -118,24 +133,29 @@ async function main(): Promise<number> {
     return 1;
   }
   const provider: Provider = rawProvider;
-  if (!['du-an', 'lenh', 'mo-hinh', 'quota', 'log-quota', 'dont-ask', 'config', 'labels', 'du-bao-thu', 'du-bao-moi', 'quy-doi', 'hoc', 'so-do', 'hook', 'chi-phi-cong-cu', 'overhead', 'bien-so', 'telemetry'].includes(command) || !Number.isInteger(limit) || limit < 0 ||
+  if (!['du-an', 'lenh', 'mo-hinh', 'quota', 'log-quota', 'statusline', 'dont-ask', 'config', 'labels', 'du-bao-thu', 'du-bao-moi', 'quy-doi', 'hoc', 'so-do', 'hook', 'chi-phi-cong-cu', 'overhead', 'bien-so', 'telemetry'].includes(command) || !Number.isInteger(limit) || limit < 0 ||
       (command === 'lenh' && !name)) {
     console.error(HELP);
     return 1;
   }
 
   const store = values.kho ?? defaultStoreDir();
-  if (provider === 'antigravity' && command === 'log-quota') return recordAgLimits(store);
+  if (provider === 'antigravity' && command === 'log-quota') return recordAgLimits(store, values.dir ?? defaultAntigravityDir());
+  if (provider === 'antigravity' && command === 'statusline') return showAgStatusLine(store, values.dir ?? defaultAntigravityDir());
   if (provider === 'antigravity' && command === 'quota') {
     const config = await readConfig(store);
     console.log(agQuotaReport(await readAgSamples(store), new Date(), config.ngon_ngu));
     return 0;
   }
   if (provider === 'antigravity' && command === 'quy-doi') {
-    console.log('Chưa hỗ trợ quy đổi tự động cho Antigravity. Hãy ghi mốc bằng `agy usage --json | node src/cli.ts log-quota --provider antigravity` và xem bằng `quota --provider antigravity`.');
+    console.log('Hãy ghi mốc bằng `agy usage --json | node src/cli.ts log-quota --provider antigravity` và xem thanh trạng thái quy đổi bằng `statusline --provider antigravity`.');
     return 0;
   }
   if (command === 'log-quota') return recordLimits(store);
+  if (command === 'statusline') {
+    console.log(await statusLine('', store, new Date()));
+    return 0;
+  }
 
   if (command === 'hook') return runHook(store);
   if (['quota', 'dont-ask', 'config', 'labels', 'telemetry', 'overhead'].includes(command)) {

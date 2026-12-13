@@ -196,8 +196,9 @@ test('agy quota: bỏ qua dòng ghi dở trong han-muc-antigravity.jsonl', () =>
 }));
 
 test('cli: pipe agy usage --json vào log-quota --provider antigravity rồi xem bằng quota --provider antigravity', () => withStore((dir) => {
+  const emptyBrain = path.join(dir, 'brain-rong');
   const run = (args: string[], stdin?: string) =>
-    execFileSync(process.execPath, [cli, ...args, '--provider', 'antigravity', '--kho', dir], {
+    execFileSync(process.execPath, [cli, ...args, '--provider', 'antigravity', '--kho', dir, '--dir', emptyBrain], {
       ...(stdin !== undefined && { input: stdin }),
       encoding: 'utf8',
     });
@@ -221,7 +222,8 @@ test('cli: pipe agy usage --json vào log-quota --provider antigravity rồi xem
 
   const logLine = run(['log-quota'], payload).trim();
   assert.equal(logLine.split('\n').length, 1);
-  assert.match(logLine, /^Antigravity · Gemini Models: 5h 6,6% \(đặt lại \d\d:\d\d\) · tuần 9,3% \| Claude and GPT models: 5h 0% · tuần 0%$/);
+  assert.match(logLine, /^Gemini: 5h 6,6% \(đặt lại \d\d:\d\d\) · tuần 9,3% · \(cần thêm mốc % để dự báo lệnh tới\)$/);
+  assert.ok(!logLine.includes('Claude'), 'nhóm 0% được tự động ẩn');
   assert.ok(existsSync(agStoreFile(dir)));
   assert.ok(!existsSync(path.join(dir, 'han-muc.jsonl')), 'không tạo hay đụng file của Claude Code');
 
@@ -240,7 +242,7 @@ test('cli: pipe agy usage --json vào log-quota --provider antigravity rồi xem
 
   // Pipe rác vào log-quota vẫn thoát bình thường và hiện lại số gần nhất đã lưu.
   const badLine = run(['log-quota'], '{hong-json').trim();
-  assert.match(badLine, /Gemini Models: 5h 6,6%/);
+  assert.match(badLine, /Gemini: 5h 6,6%/);
 
   // Kiểm tra ngôn ngữ tiếng Anh qua hàm report.
   const sample = parseAgUsage(payload, new Date())!;

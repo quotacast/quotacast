@@ -65,7 +65,7 @@ Type in Claude Code (the line must stand alone), or run `node src/cli.ts <comman
 | `/tf dont-ask on` / `off` | Stop / resume asking before commands that may exceed what is left |
 | `/tf config` | Show settings |
 | `/tf config big-command=0.25` | Warning threshold for big commands |
-| `/tf config language=en` | Message language (`vi` or `en`) |
+| `/tf config language=vi` | Message language (`en` default, or `vi`) |
 | `/tf config battery=off` | Turn off low-battery notices |
 | `/tf overhead [days]` | What the tool itself cost in the last N days (default 7) |
 | `/tf quota` | % of the 5-hour limit used |

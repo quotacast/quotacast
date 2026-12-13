@@ -65,7 +65,7 @@ Gõ trong Claude Code (dòng phải đứng một mình), hoặc chạy `node sr
 | `/tf dont-ask on` / `off` | Thôi hỏi / hỏi lại trước lệnh có thể vượt phần còn lại |
 | `/tf config` | Xem cấu hình |
 | `/tf config big-command=0.25` | Ngưỡng cảnh báo lệnh lớn |
-| `/tf config language=en` | Ngôn ngữ lời báo (`vi` hoặc `en`) |
+| `/tf config language=vi` | Ngôn ngữ lời báo (mặc định `en`, hỗ trợ `vi`) |
 | `/tf config battery=off` | Tắt báo pin yếu |
 | `/tf overhead [số ngày]` | Công cụ tự tốn bao nhiêu trong N ngày (mặc định 7) |
 | `/tf quota` | % hạn mức 5 giờ đã dùng |

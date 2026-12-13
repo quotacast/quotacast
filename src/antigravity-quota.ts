@@ -227,7 +227,7 @@ const localDateTime = (resetsAt: number) => new Date(resetsAt * 1000).toLocaleSt
 const PIPE_HINT = 'agy usage --json | node src/cli.ts log-quota --provider antigravity';
 
 /** Dòng ngắn cho lệnh `log-quota --provider antigravity`. */
-export function agStatusLine(samples: AgQuotaSample[], now: Date, lang: 'vi' | 'en' = 'vi'): string {
+export function agStatusLine(samples: AgQuotaSample[], now: Date, lang: 'vi' | 'en' = 'en'): string {
   const vi = lang === 'vi';
   const groups = currentAgGroups(samples, now);
   if (!groups.length) {
@@ -252,7 +252,7 @@ export function agStatusLine(samples: AgQuotaSample[], now: Date, lang: 'vi' | '
 }
 
 /** Báo cáo đầy đủ cho lệnh `quota --provider antigravity`. */
-export function agQuotaReport(samples: AgQuotaSample[], now: Date, lang: 'vi' | 'en' = 'vi'): string {
+export function agQuotaReport(samples: AgQuotaSample[], now: Date, lang: 'vi' | 'en' = 'en'): string {
   const vi = lang === 'vi';
   if (!samples.length) {
     return vi

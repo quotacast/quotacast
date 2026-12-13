@@ -100,7 +100,7 @@ chi phí ≈ giá_đọc_đệm × (N × C₀ + Δ × N(N − 1) / 2)
 
 | Khóa CLI (`config`) | Khóa lưu JSON | Mặc định |
 | --- | --- | --- |
-| `language` | `ngon_ngu` | `"vi"` |
+| `language` | `ngon_ngu` | `"en"` |
 | `big-command` | `nguong_lenh_lon` | `0.25` |
 | `battery` | `muc_pin` | `[20,10]` |
 | `bloat-points` | `phinh_diem` | `3` |

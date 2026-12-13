@@ -122,7 +122,9 @@ test('agy status: hiệu chuẩn số thực từ 2 mốc cùng cửa sổ 5h (k
     const out = agStatusLineFull(samples, report, DEFAULTS, new Date(atMin(21)));
     assert.equal(out.warn, false);
     assert.equal(out.level, 'normal');
-    assert.match(out.line, /^Gemini: 5h 8,1% \(đặt lại \d\d:\d\d\) · tuần 9,5% · lệnh tới ~.+% · còn lại sau đó ~.+% \(ít dữ liệu, thô\)$/);
+    assert.match(out.line, /^Gemini: 5h 8\.1% \(resets \d\d:\d\d\) · week 9\.5% · next ~.+% · left after ~.+% \(little data, rough\)$/);
+    const outVi = agStatusLineFull(samples, report, { ...DEFAULTS, ngon_ngu: 'vi' }, new Date(atMin(21)));
+    assert.match(outVi.line, /^Gemini: 5h 8,1% \(đặt lại \d\d:\d\d\) · tuần 9,5% · lệnh tới ~.+% · còn lại sau đó ~.+% \(ít dữ liệu, thô\)$/);
     assert.ok(!out.line.includes('Claude'), 'nhóm Claude/GPT ở 0% phải được tự động ẩn');
     assert.equal(out.line.split('\n').length, 1);
   } finally {
@@ -283,7 +285,7 @@ test('agy status (d): đặt ⚠ đúng từng mục với ngưỡng > nghiêm n
     const lowWarn = agStatusLineFull([sampleAt(10, 82, 40)], report, DEFAULTS, new Date(atMin(11)));
     assert.equal(lowWarn.level, 'warn');
     assert.equal(lowWarn.warn, true);
-    assert.match(lowWarn.line, /^Gemini: ⚠ 5h 82% \(đặt lại \d\d:\d\d\) · tuần 40% · \(cần thêm mốc % để dự báo lệnh tới\)$/);
+    assert.match(lowWarn.line, /^Gemini: ⚠ 5h 82% \(resets \d\d:\d\d\) · week 40% · \(need more % samples to forecast next task\)$/);
 
     // 2. Pin nguy kịch (left = 10% <= 10%) -> level = 'alert', vẫn ⚠ sát 5h.
     const lowAlert = agStatusLineFull([sampleAt(10, 90, 40)], report, DEFAULTS, new Date(atMin(11)));
@@ -303,9 +305,9 @@ test('agy status (d): đặt ⚠ đúng từng mục với ngưỡng > nghiêm n
     );
     assert.equal(exactBoundary.level, 'normal', `tại đúng biên 25% phải không cảnh báo: ${exactBoundary.line}`);
     assert.ok(!exactBoundary.line.includes('⚠'), `không được gắn ⚠ tại đúng biên 25%: ${exactBoundary.line}`);
-    assert.match(exactBoundary.line, /còn lại sau đó ~.+% \(ít dữ liệu, thô\)$/);
+    assert.match(exactBoundary.line, /left after ~.+% \(little data, rough\)$/);
 
-    // 4. Vượt nhẹ biên (rise = 3,1% -> hi = 18,6% > 18,0%, trong khi left = 72% > 20%) -> chỉ gắn ⚠ sát `lệnh tới`, KHÔNG gắn trước `5h`, level = 'warn'.
+    // 4. Vượt nhẹ biên (rise = 3,1% -> hi = 18,6% > 18,0%, trong khi left = 72% > 20%) -> chỉ gắn ⚠ sát `next`, KHÔNG gắn trước `5h`, level = 'warn'.
     const bigOnly = agStatusLineFull(
       [sampleAt(10, 24.9, 10), sampleAt(20, 28, 12)],
       report,
@@ -314,9 +316,9 @@ test('agy status (d): đặt ⚠ đúng từng mục với ngưỡng > nghiêm n
       { conversationId: 'conv-new' },
     );
     assert.equal(bigOnly.level, 'warn');
-    assert.match(bigOnly.line, /^Gemini: 5h 28% \(đặt lại \d\d:\d\d\) · tuần 12% · ⚠ lệnh tới ~.+% · còn lại sau đó ~.+% \(ít dữ liệu, thô\)$/);
+    assert.match(bigOnly.line, /^Gemini: 5h 28% \(resets \d\d:\d\d\) · week 12% · ⚠ next ~.+% · left after ~.+% \(little data, rough\)$/);
 
-    // 5. Vượt hẳn phần còn lại (rise = 15% -> hi = 90% > left = 80%) -> level = 'alert', ⚠ sát `lệnh tới`.
+    // 5. Vượt hẳn phần còn lại (rise = 15% -> hi = 90% > left = 80%) -> level = 'alert', ⚠ sát `next`.
     const overAll = agStatusLineFull(
       [sampleAt(10, 5, 10), sampleAt(20, 20, 12)],
       report,
@@ -324,7 +326,7 @@ test('agy status (d): đặt ⚠ đúng từng mục với ngưỡng > nghiêm n
       new Date(atMin(21)),
     );
     assert.equal(overAll.level, 'alert');
-    assert.match(overAll.line, /· ⚠ lệnh tới ~/);
+    assert.match(overAll.line, /· ⚠ next ~/);
   } finally {
     await mock.cleanup();
   }
@@ -341,7 +343,7 @@ test('agy status: chưa đủ mốc (1 mốc, 0% chênh lệch, hoặc dùng ở
     assert.equal(learnAgConversion(agIntervals(oneSample, report.timeline, 'Gemini Models')).method, 'none');
     const out1 = agStatusLineFull(oneSample, report, DEFAULTS, new Date(atMin(11)));
     assert.equal(out1.level, 'normal');
-    assert.match(out1.line, /^Gemini: 5h 8,2% \(đặt lại \d\d:\d\d\) · tuần 9,4% · \(cần thêm mốc % để dự báo lệnh tới\)$/);
+    assert.match(out1.line, /^Gemini: 5h 8\.2% \(resets \d\d:\d\d\) · week 9\.4% · \(need more % samples to forecast next task\)$/);
 
     assert.equal(learnAgConversion(agIntervals([sampleAt(10, 8.2, 9.4), sampleAt(20, 8.2, 9.4)], report.timeline, 'Gemini Models')).method, 'none');
 
@@ -352,10 +354,10 @@ test('agy status: chưa đủ mốc (1 mốc, 0% chênh lệch, hoặc dùng ở
     assert.equal(learnAgConversion(extSpans).method, 'none');
 
     const allZero = agStatusLineFull([sampleAt(10, 0, 0, 0, 0)], null, DEFAULTS, new Date(atMin(11)));
-    assert.match(allZero.line, /tất cả nhóm 0%/);
+    assert.match(allZero.line, /all groups 0%/);
 
     const both = agStatusLineFull([sampleAt(10, 12.4, 20.1, 3.5, 5.0)], null, DEFAULTS, new Date(atMin(11)));
-    assert.match(both.line, /^Gemini: 5h 12,4% .+ \| Claude\/GPT: 5h 3,5% /);
+    assert.match(both.line, /^Gemini: 5h 12\.4% .+ \| Claude\/GPT: 5h 3\.5% /);
     assert.equal(modelGroupName('gemini-4-neon-high'), 'Gemini Models');
     assert.equal(modelGroupName('claude-sonnet-5-5'), 'Claude and GPT models');
     assert.equal(modelGroupName('unknown-local'), '');
@@ -429,8 +431,8 @@ test('agy status: 30 khoảng sạch chuyển sang nonNegativeFit (weights) và 
       { encoding: 'utf8' },
     ).trim();
 
-    assert.match(lineLong, /^Gemini: 5h 5,8% \(đặt lại \d\d:\d\d\) · tuần 8,1% · lệnh tới ~.+% · còn lại sau đó ~.+% \(ít dữ liệu, thô\)$/);
-    assert.match(lineNew, /^Gemini: 5h 5,8% \(đặt lại \d\d:\d\d\) · tuần 8,1% · lệnh tới ~.+% · còn lại sau đó ~.+% \(ít dữ liệu, thô\)$/);
+    assert.match(lineLong, /^Gemini: 5h 5\.8% \(resets \d\d:\d\d\) · week 8\.1% · next ~.+% · left after ~.+% \(little data, rough\)$/);
+    assert.match(lineNew, /^Gemini: 5h 5\.8% \(resets \d\d:\d\d\) · week 8\.1% · next ~.+% · left after ~.+% \(little data, rough\)$/);
     assert.notEqual(lineLong, lineNew, 'hội thoại mới tinh phải có khoảng dự báo khác hội thoại dài');
     assert.ok(!lineLong.includes('Claude'));
   } finally {

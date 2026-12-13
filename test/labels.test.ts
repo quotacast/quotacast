@@ -202,7 +202,7 @@ test('dữ liệu gửi đi từ bản ghi thật: chỉ số và mã; khu vực
   assert.ok(!(other.records as any[]).flatMap((r) => r.areas).some((a) => areas.some(([, v]) => v === a)), 'dự án khác, mã khác');
   await writeJson(path.join(store, 'telemetry.json'), ids);
   const shown = await runControl(['telemetry', 'show'], store, new Date(t(30)));
-  assert.ok(shown.ok && shown.text.includes(ids.machine) && shown.text.includes('CHƯA gửi'));
+  assert.ok(shown.ok && shown.text.includes(ids.machine) && shown.text.includes('Nothing is sent'));
   const changed = await resetIds(store);
   assert.ok(changed.machine !== ids.machine && Object.keys(changed.areas).length === 0);
   await runControl(['config', 'telemetry=off'], store, new Date());
@@ -241,7 +241,7 @@ test('thống kê: thiếu nhãn tạm và phân bố ý định theo lời agen
   const s = labelStats(await records(), t(0));
   assert.deepEqual([s.commands, s.missingDraft, s.intents['chua-ro-y-dinh'], s.interactions.validation], [4, 1, 1, 1]);
   assert.equal(Object.values(s.intents).reduce((a, b) => a + b, 0), 4);
-  assert.match(labelText(s), /Thiếu nhãn tạm \(mọi lệnh\)\s+1\/4 \(25%\)/);
+  assert.match(labelText(s), /Missing intent label \(all\)\s+1\/4 \(25%\)/);
 });
 
 test('mục nhãn trong CLAUDE.md mẫu được tìm thấy khi ước tính chi phí', () => {

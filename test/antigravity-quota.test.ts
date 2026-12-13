@@ -203,9 +203,9 @@ test('cli: pipe agy usage --json vào log-quota --provider antigravity rồi xem
       encoding: 'utf8',
     });
 
-  // Chưa có mốc nào -> hướng dẫn pipe lệnh agy usage --json.
+  // Chưa có mốc nào -> hướng dẫn pipe lệnh agy usage --json (mặc định tiếng Anh).
   const emptyOut = run(['quota']);
-  assert.match(emptyOut, /Chưa ghi được số hạn mức Antigravity/);
+  assert.match(emptyOut, /No Antigravity quota numbers recorded yet/);
   assert.match(emptyOut, /agy usage --json \| node src\/cli\.ts log-quota --provider antigravity/);
 
   // Pipe JSON giả lập có hạn mức thật (reset ở tương lai so với Date.now()).
@@ -222,7 +222,7 @@ test('cli: pipe agy usage --json vào log-quota --provider antigravity rồi xem
 
   const logLine = run(['log-quota'], payload).trim();
   assert.equal(logLine.split('\n').length, 1);
-  assert.match(logLine, /^Gemini: 5h 6,6% \(đặt lại \d\d:\d\d\) · tuần 9,3% · \(cần thêm mốc % để dự báo lệnh tới\)$/);
+  assert.match(logLine, /^Gemini: 5h 6\.6% \(resets \d\d:\d\d\) · week 9\.3% · \(need more % samples to forecast next task\)$/);
   assert.ok(!logLine.includes('Claude'), 'nhóm 0% được tự động ẩn');
   assert.ok(existsSync(agStoreFile(dir)));
   assert.ok(!existsSync(path.join(dir, 'han-muc.jsonl')), 'không tạo hay đụng file của Claude Code');
@@ -235,16 +235,18 @@ test('cli: pipe agy usage --json vào log-quota --provider antigravity rồi xem
   // Lệnh quota hiển thị đủ 2 nhóm, % 5 giờ, % tuần và giờ reset.
   const report = run(['quota']);
   assert.match(report, /Gemini Models:/);
-  assert.match(report, /Hạn mức 5 giờ: đã dùng 6,6%, còn 93,4%, đặt lại \d{4}-\d{2}-\d{2} \d\d:\d\d/);
-  assert.match(report, /Hạn mức tuần : đã dùng 9,3%, còn 90,7%, đặt lại \d{4}-\d{2}-\d{2} \d\d:\d\d/);
+  assert.match(report, /5-hour limit: 6\.6% used, 93\.4% left, resets \d{4}-\d{2}-\d{2} \d\d:\d\d/);
+  assert.match(report, /Weekly limit: 9\.3% used, 90\.7% left, resets \d{4}-\d{2}-\d{2} \d\d:\d\d/);
   assert.match(report, /Claude and GPT models:/);
-  assert.match(report, /đã dùng 0%, còn 100% \(chưa kích hoạt đồng hồ reset\)/);
+  assert.match(report, /0% used, 100% left \(reset timer not started\)/);
 
   // Pipe rác vào log-quota vẫn thoát bình thường và hiện lại số gần nhất đã lưu.
   const badLine = run(['log-quota'], '{hong-json').trim();
-  assert.match(badLine, /Gemini: 5h 6,6%/);
+  assert.match(badLine, /Gemini: 5h 6\.6%/);
 
-  // Kiểm tra ngôn ngữ tiếng Anh qua hàm report.
+  // Kiểm tra cả ngôn ngữ tiếng Việt và tiếng Anh qua hàm report.
   const sample = parseAgUsage(payload, new Date())!;
   assert.match(agQuotaReport([sample], new Date(), 'en'), /Antigravity quota \(by model group\):/);
+  assert.match(agQuotaReport([sample], new Date(), 'vi'), /Hạn mức Antigravity \(theo nhóm mô hình\):/);
+  assert.match(agQuotaReport([sample], new Date(), 'vi'), /Hạn mức 5 giờ: đã dùng 6,6%, còn 93,4%/);
 }));

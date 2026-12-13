@@ -64,16 +64,16 @@ test('lệnh ghi-han-muc: in một dòng, lưu số, không lưu nội dung', ()
   // Bỏ mã màu của thanh trạng thái trước khi so.
   const line = run('ghi-han-muc', input(34, future)).replace(/\u001b\[\d+m/g, '');
   assert.match(run('log-quota', input(34, future)), /5h 34%/, 'tên tiếng Anh');
-  assert.match(run('quota'), /còn 66%/);
-  assert.match(line, /^5h 34% \(đặt lại \d\d:\d\d\)/);
+  assert.match(run('quota'), /66% left/);
+  assert.match(line, /^5h 34% \(resets \d\d:\d\d\)/);
   assert.equal(line.trim().split('\n').length, 1);
   assert.doesNotMatch(line + readFileSync(path.join(dir, 'han-muc.jsonl'), 'utf8'), /BI-MAT/);
-  assert.match(run('han-muc'), /đã dùng 34%, còn 66%/);
+  assert.match(run('han-muc'), /34% used, 66% left/);
   assert.match(run('ghi-han-muc', 'rác'), /34%/);
 }));
 
 test('chưa có số nào thì nói rõ', () => withStore((dir) => {
   const run = (command: string) => execFileSync(process.execPath, [cli, command, '--kho', dir], { input: '{}', encoding: 'utf8' });
-  assert.match(run('ghi-han-muc'), /chưa có số/);
-  assert.match(run('han-muc'), /Chưa ghi được/);
+  assert.match(run('ghi-han-muc'), /no data yet/);
+  assert.match(run('han-muc'), /No limit numbers recorded/);
 }));

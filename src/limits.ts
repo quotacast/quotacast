@@ -114,7 +114,7 @@ export function statusText(samples: Sample[], now: Date): string {
   return parts.length ? `Hạn mức ${parts.join(' · ')}` : 'Hạn mức: chưa có số';
 }
 
-export function limitReport(samples: Sample[], now: Date, lang: 'vi' | 'en' = 'vi'): string {
+export function limitReport(samples: Sample[], now: Date, lang: 'vi' | 'en' = 'en'): string {
   const vi = lang === 'vi';
   if (!samples.length) {
     return vi ? 'Chưa ghi được số hạn mức nào. Cần cài lệnh "log-quota" làm thanh trạng thái của Claude Code.'

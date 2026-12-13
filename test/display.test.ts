@@ -38,7 +38,7 @@ const send = (store: string, prompt: string, at = now) =>
 test('lệnh lớn bị chặn một lần; gửi lại đúng lệnh đó thì chạy', () => withStore(99.9, async (store) => {
   const first = await send(store, 'LENH-BI-MAT lam het di');
   assert.equal(first!.decision, 'block');
-  assert.match(first!.reason!, /gửi lại đúng lệnh/);
+  assert.match(first!.reason!, /send the exact same prompt again/);
   assert.ok(!(await readFile(stateFile(store, 'cu'), 'utf8')).includes('LENH-BI-MAT'));
   const other = await send(store, 'lệnh khác');
   assert.equal(other!.decision, 'block', 'lệnh khác vẫn bị hỏi');
@@ -103,23 +103,23 @@ const colorOf = (s: string) => s.match(/^\u001b\[(\d+)m/)?.[1];
 test('thanh trạng thái: đang chờ thì hiện lệnh tới và phần còn lại; đang chạy thì hiện khoảng của lệnh', () => withStore(10, async (store) => {
   const waiting = await statusLine(input(10), store, now, true, projects);
   assert.equal(colorOf(waiting), '2', 'bình thường thì màu nhạt');
-  assert.match(plain(waiting), /^5h 10% \(đặt lại \d\d:\d\d\) · lệnh tới ~[\d,]+–[\d,]+% · còn lại sau đó ~[\d,]+(–[\d,]+)?% \(.*thô.*\)$/);
+  assert.match(plain(waiting), /^5h 10% \(resets \d\d:\d\d\) · next ~[\d.]+–[\d.]+% · left after ~[\d.]+(–[\d.]+)?% \(.*rough.*\)$/);
   assert.ok(plain(waiting).length < 110, plain(waiting));
   await send(store, 'x');
-  assert.match(plain(await statusLine(input(10), store, now, true, projects)), / · lệnh ~[\d,]+–[\d,]+% \(.*thô.*\)$/);
+  assert.match(plain(await statusLine(input(10), store, now, true, projects)), / · task ~[\d.]+–[\d.]+% \(.*rough.*\)$/);
   await handleHook({ hook_event_name: 'Stop', session_id: 'cu', transcript_path: transcript }, { store, now, projectsDir: projects });
-  assert.match(plain(await statusLine(input(10), store, now, true, projects)), /lệnh tới/);
+  assert.match(plain(await statusLine(input(10), store, now, true, projects)), /next/);
 }));
 
 test('việc tiếp theo trong dòng chốt gần nhất được dùng cho dự báo lúc chờ', () => withStore(10, async (store) => {
   const line = await statusLine(input(10, 'gia', path.join(projects, 'du-an', 'bao-gia.jsonl')), store, now, false, projects);
-  assert.match(line, /lệnh tới change (~|dưới )/);
+  assert.match(line, /next change (~|under )/);
 }));
 
 test('sắp cạn thì ⚠ và đổi màu; hook không chặn lệnh lớn nếu chưa vượt phần còn lại', () => withStore(60, async (store) => {
   const line = await statusLine(input(60), store, now, true, projects);
   assert.equal(colorOf(line), '33', plain(line));
-  assert.match(plain(line), /⚠ lệnh tới/);
+  assert.match(plain(line), /⚠ next/);
   const out = await send(store, 'x');
   assert.equal(out?.decision, undefined);
   assert.equal(out?.systemMessage, undefined, 'lệnh lớn chỉ báo trên thanh trạng thái');
@@ -130,10 +130,10 @@ test('số hạn mức cũ hơn 7 ngày: thanh trạng thái và hook cùng hi�
   const later = new Date(now.getTime() + 9 * 24 * 3600 * 1000);
   const noLimits = JSON.stringify({ session_id: 'gia', transcript_path: path.join(projects, 'du-an', 'bao-gia.jsonl') });
   const line = await statusLine(noLimits, store, later, false, projects);
-  assert.match(line, /lệnh tới change ~[\d,]+–[\d,]+ USD/);
+  assert.match(line, /next change ~\$[\d.]+–[\d.]+/);
   assert.ok(!line.includes('%'), line);
   const out = await handleHook({ hook_event_name: 'Stop', session_id: 'gia', transcript_path: path.join(projects, 'du-an', 'bao-gia.jsonl') }, { store, now: later, projectsDir: projects });
-  assert.match(out!.systemMessage!, /change.*USD/);
+  assert.match(out!.systemMessage!, /change.*\$/);
   assert.ok(!out!.systemMessage!.includes('%'));
   assert.equal(isPlanUser([{ time: now.toISOString(), fiveHour: { used: 1, resetsAt } }], now), true);
   assert.equal(isPlanUser([{ time: now.toISOString(), fiveHour: { used: 1, resetsAt } }], later), false);
@@ -146,11 +146,12 @@ test('"/tf ..." được xử lý trên máy và bị chặn, không gửi tới
   assert.equal(on.hookSpecificOutput!.suppressOriginalPrompt, true);
   assert.equal((await readConfig(store)).dung_hoi_toi, true);
   await tf('/tf dont-ask off');
-  assert.equal((await tf('/tf config big-command=0.01')).reason, '[token-forecast] Đã đổi ngưỡng lệnh lớn thành 0,01.');
+  assert.equal((await tf('/tf config big-command=0.01')).reason, '[token-forecast] Changed the big-command threshold to 0.01.');
   await tf('/tf config big-command=0.4');
-  assert.equal((await tf('/tf config battery=off')).reason, '[token-forecast] Đã tắt mức báo pin yếu.');
+  assert.equal((await tf('/tf config battery=off')).reason, '[token-forecast] Turned off the battery warning levels.');
+  assert.equal((await tf('/tf cau-hinh ngon_ngu=vi')).reason, '[token-forecast] Đã đổi ngôn ngữ thành tiếng Việt.');
+  assert.equal((await tf('/tf config big-command=0.4')).reason, '[token-forecast] Đã đổi ngưỡng lệnh lớn thành 0,4.');
   assert.equal((await tf('/tf cau-hinh ngon_ngu=en')).reason, '[token-forecast] Changed the language to English.');
-  assert.equal((await tf('/tf config big-command=0.4')).reason, '[token-forecast] Changed the big-command threshold to 0.4.');
   assert.match((await tf('/tf config')).reason!, /cau-hinh\.json\n[\s\S]*big-command\s+= 0\.4/, 'xem cả bảng');
   const config = await readConfig(store);
   assert.deepEqual([config.dung_hoi_toi, config.nguong_lenh_lon, config.muc_pin, config.ngon_ngu], [false, 0.4, [], 'en']);
@@ -170,6 +171,6 @@ test('trong lúc chạy: tiêu vượt cận trên thì báo một lần', () =>
   const mark = { time: new Date(start + 117 * 60_000).toISOString(), session: 'cu', forecast: { status: 'ok', min: e, lo: e, hi: e } };
   await writeJson(stateFile(store, 'cu'), { mark });
   const batch = () => handleHook({ hook_event_name: 'PostToolBatch', session_id: 'cu', transcript_path: transcript }, { store, now, projectsDir: projects });
-  assert.match((await batch())!.systemMessage!, /lớn hơn dự tính.*còn khoảng 60%/);
+  assert.match((await batch())!.systemMessage!, /larger than expected.*About 60% of the 5-hour limit left/);
   assert.equal(await batch(), null);
 }, { phinh_diem: 0.1 }));

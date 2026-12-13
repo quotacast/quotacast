@@ -52,7 +52,7 @@ export function labelStats(records: CommandRecord[], since?: string): LabelStats
   };
 }
 
-export function labelText(s: LabelStats, lang: 'vi' | 'en' = 'vi'): string {
+export function labelText(s: LabelStats, lang: 'vi' | 'en' = 'en'): string {
   const t = (v: string, e: string) => (lang === 'vi' ? v : e);
   const share = (a: number, b: number) => (b ? `${a}/${b} (${Math.round((a / b) * 100)}%)` : t('chưa có lệnh nào', 'no commands yet'));
   const spread = (counts: Record<string, number>) => Object.entries(counts).map(([k, v]) => `  ${k}: ${share(v, s.all)}`);

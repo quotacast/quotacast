@@ -32,7 +32,7 @@ export interface Config {
 }
 
 export const DEFAULTS: Config = {
-  ngon_ngu: 'vi', nguong_lenh_lon: 0.25, muc_pin: [20, 10], phinh_diem: 3, phinh_ty_le: 0.25,
+  ngon_ngu: 'en', nguong_lenh_lon: 0.25, muc_pin: [20, 10], phinh_diem: 3, phinh_ty_le: 0.25,
   dung_hoi_toi: false, gui_lai_trong_phut: 60, nhac_nhan: true, nhac_moi_lenh: false, bo_sung_nhan: false, nhom_toi_thieu: 20,
   telemetry: true, luu_chu: true,
 };

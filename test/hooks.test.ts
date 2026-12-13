@@ -64,7 +64,7 @@ test('lệnh không dùng công cụ không bị bắt bổ sung', async () => {
 
 test('có đề xuất việc tiếp theo thì báo giá bằng khoảng (chưa có % thì dùng USD)', async () => {
   const out = await stop('bao-gia', 'gia');
-  assert.match(out!.systemMessage!, /change.*~\d+,\d+–\d+,\d+ USD/);
+  assert.match(out!.systemMessage!, /change.*~\$\d+\.\d+–\d+\.\d+/);
 });
 
 test('kho chỉ có số và mã; đo nhãn đếm đúng', async () => {

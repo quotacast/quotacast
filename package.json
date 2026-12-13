@@ -18,6 +18,7 @@
   "scripts": {
     "bang": "node src/cli.ts",
     "test": "node --test \"test/**/*.test.ts\"",
+    "docs:sync": "node scripts/sync-docs.ts",
     "typecheck": "tsc --noEmit",
     "build": "tsc -p tsconfig.build.json"
   },

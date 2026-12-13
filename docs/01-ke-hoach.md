@@ -41,7 +41,7 @@ AI thông minh hơn giúp giảm lỗi cú pháp lặp lại, nhưng không làm
 
 ### 3 trụ cốt lõi và thứ tự ưu tiên
 
-1. **Dự báo trước & hãm phanh (Ưu tiên tuyệt đối):** Kéo độ trúng dự báo lệnh mới từ `67,9%` lên `75–80%+`, tách dữ liệu bài test khỏi lịch sử thật, giữ nhịp cập nhật khi đang chạy đạt `85%+`. Không làm thêm tiện ích hiển thị râu ria khi số dự báo chưa đủ tin cậy.
+1. **Dự báo trước & hãm phanh (Ưu tiên tuyệt đối):** Kéo độ trúng dự báo lệnh mới đạt `75–80%+`, tách dữ liệu bài test khỏi lịch sử thật (đã xong), giữ nhịp cập nhật khi đang chạy đạt `85%+`. Đã nâng cấp `widening` bất đối xứng `{ lo, hi }` dùng chung cho cả hai nền tảng (loại `RECENT_WINDOW = 100` do làm nhiễu phân vị trên Claude Code); **mốc chấm điểm thật sẽ đo mù trên `≥ 20` lệnh làm việc thật mới phát sinh sau commit này** (không lấy sanity check trên 18 lệnh đã thấy để kết luận đạt mục tiêu). Không làm thêm tiện ích hiển thị râu ria khi số dự báo chưa đủ tin cậy.
 2. **Trung lập đa hãng (Giữ nguyên 2 hãng hiện có):** Vận hành chung một lõi dự báo chuẩn hóa trên **Claude Code** và **Antigravity**. Chưa mở rộng sang Cursor hay Codex ở giai đoạn này để tránh phân tán công sức bảo trì định dạng log.
 3. **Khóa chi phí theo đầu việc & phanh chính sách B2B (Làm nền trước, triển khai sâu sau):** Bắt tác vụ phình vượt dự toán (`isBloated`) ở bản cá nhân; chỉ xây lớp kiểm soát đội nhóm khi Trụ 1 đạt độ trúng ổn định.
 
@@ -90,8 +90,8 @@ Mọi con số dưới đây là số đo thật trên **1 người dùng, 1 má
 
 - **Sprint 1 (`v0.1.0`, nhánh `main` — đã xong):** đo hạn mức thật Claude Code, dự báo khoảng trước và trong khi chạy, cảnh báo lệnh lớn/pin yếu, chi phí công cụ `< 1%`, đóng gói plugin, 79 unit test.
 - **Sprint 2 (`v0.2`, nhánh hiện tại — đang làm):**
-  - *Đã xong:* hỗ trợ đầy đủ `--provider antigravity` (đọc `transcript.jsonl`, burn rate, nhận hạn mức số thực từ `agy usage --json` qua `stdin`, quy đổi token → `%`, đồng bộ `C₀ / lang / widening` và thanh trạng thái 1 dòng), cơ chế tài liệu tự đồng bộ, và tách dữ liệu bài test (`bench`) khỏi lịch sử học dự báo cho cả hai nền tảng.
-  - *Ưu tiên tiếp theo (Trụ 1):* chốt phương án xử lý đứt gãy phân phối lịch sử cũ/mới (cửa sổ trượt gần đây hoặc nới bất đối xứng) + thu thêm ≥ 20 lệnh thật mới chưa nhìn để kiểm chứng mù mục tiêu **`75–80%+`**; kiểm chứng biến kiểu tương tác & nhóm cha; dự báo theo mẫu kế hoạch; sau khi đạt mốc thì đưa lên GitHub cho 5–10 dev thử nghiệm thực tế.
+  - *Đã xong:* hỗ trợ đầy đủ `--provider antigravity` (đọc `transcript.jsonl`, burn rate, nhận hạn mức số thực từ `agy usage --json` qua `stdin`, quy đổi token → `%`, đồng bộ `C₀ / lang / widening` và thanh trạng thái 1 dòng), cơ chế tài liệu tự đồng bộ, tách dữ liệu bài test (`bench`) khỏi lịch sử học dự báo cho cả hai nền tảng, và nâng cấp `widening` bất đối xứng `{ lo, hi }` dùng chung.
+  - *Ưu tiên tiếp theo (Trụ 1):* thu gom và **đo mù trên `≥ 20` lệnh làm việc thật mới phát sinh sau commit này** để kiểm chứng mục tiêu **`75–80%+`** (không đánh giá kết luận trên 18 lệnh đã thấy); kiểm chứng biến kiểu tương tác & nhóm cha; dự báo theo mẫu kế hoạch; sau khi đạt mốc thì đưa lên GitHub cho 5–10 dev thử nghiệm thực tế.
 - **Dài hạn:** cập nhật `running`/báo phình cho Antigravity, triển khai Policy Guardrails & Dashboard Avoidable Waste cho B2B (chỉ sau khi Trụ 1 đạt ổn định `75–80%+`), và kích hoạt telemetry opt-in sau rà soát pháp lý.
 
 ## 7. Cách bên thứ 3 tự kiểm chứng nhanh

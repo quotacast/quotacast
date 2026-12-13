@@ -231,11 +231,11 @@ test('agy status (b): lọc nhóm theo tín hiệu lang từ prompt khi đủ >=
   }
 });
 
-test('agy status (c): có áp dụng widening(ratios) khi đủ >= 30 lệnh và phương sai tăng dần', async () => {
-  // 35 lệnh: 15 lệnh đầu rất đều (N = 2), 20 lệnh sau dao động mạnh hơn (N = 1 hoặc N = 12) để kích hoạt widening > 1.
+test('agy status (c): có áp dụng widening bất đối xứng khi đủ >= 30 lệnh và chỉ trượt một phía', async () => {
+  // 45 lệnh: 33 lệnh đầu ổn định (N = 2..3), 12 lệnh cuối tăng dần (N = 6..28) để >20% trượt vượt cận trên và 0% trượt dưới.
   const cmds: MockCommand[] = [];
-  for (let i = 0; i < 35; i++) {
-    const n = i < 15 ? 2 : (i % 2 === 0 ? 1 : 12);
+  for (let i = 0; i < 45; i++) {
+    const n = i < 33 ? 2 + (i % 2) : 6 + (i - 33) * 2;
     cmds.push({
       conv: `conv-w-${i}`,
       min: i * 2,
@@ -254,14 +254,16 @@ test('agy status (c): có áp dụng widening(ratios) khi đủ >= 30 lệnh và
     const conv = { method: 'rough' as const, points: 10, perMillionTokens: 1.0 };
 
     tuning.calibrate = true;
-    const withCal = forecastAgNext(report, 'Gemini Models', conv, new Date(atMin(100)), 20, { conversationId: 'conv-new' });
+    const withCal = forecastAgNext(report, 'Gemini Models', conv, new Date(atMin(120)), 20, { conversationId: 'conv-new' });
     tuning.calibrate = false;
-    const withoutCal = forecastAgNext(report, 'Gemini Models', conv, new Date(atMin(100)), 20, { conversationId: 'conv-new' });
+    const withoutCal = forecastAgNext(report, 'Gemini Models', conv, new Date(atMin(120)), 20, { conversationId: 'conv-new' });
 
     assert.ok(withCal && withoutCal);
     assert.equal(withCal.status, 'ok');
-    assert.ok(withCal.wideningFactor > 1, `kỳ vọng wideningFactor > 1, nhận ${withCal.wideningFactor}`);
-    assert.equal(withoutCal.wideningFactor, 1);
+    assert.equal(withCal.widening.lo, 1, 'không trượt dưới nên k.lo phải giữ 1');
+    assert.ok(withCal.widening.hi > 1, `kỳ vọng widening.hi > 1, nhận ${withCal.widening.hi}`);
+    assert.deepEqual(withoutCal.widening, { lo: 1, hi: 1 });
+    assert.equal(withCal.lo, withoutCal.lo, 'không trượt dưới thì cận dưới Antigravity giữ nguyên');
     assert.ok(withCal.hi > withoutCal.hi, 'cận trên sau widening phải rộng hơn trước khi hiệu chỉnh');
   } finally {
     tuning.calibrate = true;

@@ -120,7 +120,7 @@ async function buildBlocks(rootDir: string): Promise<Record<string, string>> {
       ['`MIN_GROUP`', String(MIN_GROUP), '`src/forecast.ts` — số lệnh tối thiểu để dùng nhóm riêng'],
       ['`MIN_ALL`', String(MIN_ALL), '`src/forecast.ts` — dưới mức này khoảng bị nới rộng'],
       ['`WIDE`', `lo = ${WIDE.lo}, hi = ${WIDE.hi}`, '`src/forecast.ts` — hệ số nới tối thiểu khi ít dữ liệu'],
-      ['`CALIBRATION`', `recent = ${CALIBRATION.recent}, target = ${CALIBRATION.target}, cap = ${CALIBRATION.cap}, minRatios = ${CALIBRATION.minRatios}`, '`src/forecast.ts` — hiệu chỉnh `widening(ratios)`'],
+      ['`CALIBRATION`', `recent = ${CALIBRATION.recent}, target = ${CALIBRATION.target}, cap = ${CALIBRATION.cap}, minRatios = ${CALIBRATION.minRatios}`, '`src/forecast.ts` — hiệu chỉnh `widening(ratios)` bất đối xứng `{ lo, hi }` (3 nhánh theo tổng mục tiêu `target`)'],
       ['`PROVEN`', PROVEN.map((s) => `\`${s}\``).join(', '), '`src/variables.ts` — tín hiệu đã chứng minh được phép lọc nhóm'],
       ['`MIN_ROUGH` / `MIN_WEIGHTS`', `${MIN_ROUGH} / ${MIN_WEIGHTS}`, '`src/percent.ts` — số khoảng sạch cho quy đổi thô / hồi quy 4 loại token'],
       ['`TYPES` (ý định)', TYPES.map((t) => `\`${t}\``).join(', '), '`src/labels.ts`'],

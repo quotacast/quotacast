@@ -202,22 +202,41 @@ export function errorRatios(list: CommandRecord[], shared: number): number[] {
   return ratios;
 }
 
+export interface Widening { lo: number; hi: number }
+
 /**
- * Hệ số nới k >= 1. Với mỗi lệnh trong K lệnh gần nhất của nhóm, khoảng p10–p90 của các lệnh đứng
- * trước nó có chứa nó không? Nếu không thì cần nới bao nhiêu. k là mức `target` của các mức cần nới đó.
+ * Hệ số nới bất đối xứng `{ lo, hi }` (mỗi phía nằm trong `[1, cap]`) theo đúng tổng mục tiêu `target`
+ * (`budget = 1 - target`, `half = budget / 2`):
+ * 1. Tổng tỷ lệ trượt `loMiss + hiMiss <= budget` → giữ `{ lo: 1, hi: 1 }`.
+ * 2. Chỉ một đuôi vượt `half` → đuôi kia giữ `1`, đuôi vượt lấy `quantile(needs, Math.min(1, target + otherMiss))`.
+ * 3. Cả hai đuôi cùng vượt `half` → mỗi đuôi lấy `quantile(needs, 1 - half)`.
  * Chỉ dùng dữ liệu đứng trước từng lệnh. `ratios` đã theo thứ tự thời gian.
  */
-export function widening(ratios: number[], { recent, target, cap, minRatios } = CALIBRATION): number {
-  const needs: number[] = [];
+export function widening(ratios: number[], { recent, target, cap, minRatios } = CALIBRATION): Widening {
+  const loNeeds: number[] = [];
+  const hiNeeds: number[] = [];
   const from = Math.max(minRatios, ratios.length - recent);
   for (let j = from; j < ratios.length; j++) {
     const before = ratios.slice(0, j);
     const lo = quantile(before, 0.1), hi = quantile(before, 0.9), r = ratios[j]!;
     if (!(r > 0) || !(lo > 0) || !(hi > 0)) continue;
-    needs.push(Math.max(1, lo / r, r / hi));
+    loNeeds.push(r < lo ? lo / r : 1);
+    hiNeeds.push(r > hi ? r / hi : 1);
   }
-  if (needs.length < minRatios) return 1;
-  return Math.min(cap, Math.max(1, quantile(needs, target)));
+  if (loNeeds.length < minRatios) return { lo: 1, hi: 1 };
+  const budget = 1 - target;
+  const half = budget / 2;
+  const loMiss = loNeeds.filter((v) => v > 1).length / loNeeds.length;
+  const hiMiss = hiNeeds.filter((v) => v > 1).length / hiNeeds.length;
+  if (loMiss + hiMiss <= budget + 1e-9) return { lo: 1, hi: 1 };
+  const clamp = (v: number) => Math.min(cap, Math.max(1, v));
+  const loOver = loMiss > half + 1e-9;
+  const hiOver = hiMiss > half + 1e-9;
+  if (loOver && hiOver) {
+    return { lo: clamp(quantile(loNeeds, 1 - half)), hi: clamp(quantile(hiNeeds, 1 - half)) };
+  }
+  if (loOver) return { lo: clamp(quantile(loNeeds, Math.min(1, target + hiMiss))), hi: 1 };
+  return { lo: 1, hi: clamp(quantile(hiNeeds, Math.min(1, target + loMiss))) };
 }
 
 export interface Forecast {
@@ -256,8 +275,8 @@ export function forecast(past: CommandRecord[], start: Start, type?: WorkType, m
   const thin = past.length < MIN_ALL || ratios.length < minGroup - MIN_ANY;
   let lo = quantile(ratios, 0.1), hi = quantile(ratios, 0.9);
   if (thin) { lo = Math.min(lo || WIDE.lo, WIDE.lo); hi = Math.max(hi || WIDE.hi, WIDE.hi); }
-  const k = thin || !tuning.calibrate ? 1 : widening(ratios);
-  lo /= k; hi *= k;
+  const k = thin || !tuning.calibrate ? { lo: 1, hi: 1 } : widening(ratios);
+  lo /= k.lo; hi *= k.hi;
   const low = Math.max(min.usd, center.usd * lo);
   return { ...base, status: thin ? 'thin' : 'ok', n: t.n, lo: scaled(center, low), hi: scaled(center, Math.max(low, center.usd * hi)) };
 }

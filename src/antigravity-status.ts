@@ -6,7 +6,17 @@ import { currentAgGroups, type AgQuotaSample } from './antigravity-quota.ts';
 import { quantile } from './backtest.ts';
 import { isBenchRecord } from './bench.ts';
 import type { Config } from './config.ts';
-import { groupOf, MIN_ALL, MIN_ANY, startStats, tuning, typical, WIDE, widening } from './forecast.ts';
+import {
+  groupOf,
+  MIN_ALL,
+  MIN_ANY,
+  startStats,
+  tuning,
+  typical,
+  WIDE,
+  widening,
+  type Widening,
+} from './forecast.ts';
 import { approx, percentSpan, toneOf, type Lang } from './messages.ts';
 import { emptyMix, KINDS, MIN_WEIGHTS, nonNegativeFit, type Mix } from './percent.ts';
 import { digests, type CommandRecord } from './records.ts';
@@ -72,8 +82,8 @@ export interface AgForecast {
   /** Ngữ cảnh nền C₀ đã dùng để dự báo. */
   c0: number;
   cold: boolean;
-  /** Hệ số nới hiệu chỉnh từ `widening(ratios)`. */
-  wideningFactor: number;
+  /** Hệ số nới bất đối xứng `{ lo, hi }` từ `widening(ratios)`. */
+  widening: Widening;
   /** Tín hiệu đã thu hẹp nhóm (ví dụ `['lang']`). */
   signals: Signal[];
   conversion: AgConversion;
@@ -301,9 +311,9 @@ export function forecastAgNext(
     loR = Math.min(loR || WIDE.lo, WIDE.lo);
     hiR = Math.max(hiR || WIDE.hi, WIDE.hi);
   }
-  const k = thin || !tuning.calibrate ? 1 : widening(ratios);
-  loR /= k;
-  hiR *= k;
+  const k = thin || !tuning.calibrate ? { lo: 1, hi: 1 } : widening(ratios);
+  loR /= k.lo;
+  hiR *= k.hi;
 
   const lo = Math.max(minPct, centerPct * loR);
   const hi = Math.max(lo, centerPct * hiR);
@@ -314,7 +324,7 @@ export function forecastAgNext(
     min: minPct,
     c0,
     cold,
-    wideningFactor: k,
+    widening: k,
     signals: group.signals,
     conversion,
     commands: group.list.length,

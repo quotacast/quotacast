@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { compare, runNew } from '../src/backtest-new.ts';
-import { compactOutlook, forecast, groupOf, minimumOf, running, startOf, workOf } from '../src/forecast.ts';
+import { compactOutlook, forecast, groupOf, minimumOf, running, startOf, tuning, widening, workOf } from '../src/forecast.ts';
 import { testVariables } from '../src/experiment.ts';
 import { outlookFor } from '../src/hooks.ts';
 import type { Dataset } from '../src/store.ts';
@@ -144,4 +144,64 @@ test('công thức giữ đúng 4 loại token', () => {
   const start = startOf(history(5), 's', [], at(5))!;
   const e = workOf(start, 3, 1000, 500)!;
   assert.deepEqual(e.mix, { read: start.c0 * 3 + 3000, write: 3000, input: 0, output: 1500 });
+});
+
+test('widening bất đối xứng (3 nhánh, tổng mục tiêu 0,8): phủ đủ tổng <= 20%, lệch 1 đuôi và lệch cả 2 đuôi', () => {
+  // 20 tỷ số ổn định quanh [0.9..1.1] làm nền.
+  const base = Array.from({ length: 20 }, (_, i) => 0.9 + (i % 5) * 0.05);
+
+  // Nhánh 1a: tổng trượt đúng biên 20% dù lệch 1 phía (0/30 dưới + 6/30 trên = 20% <= budget) -> giữ { lo: 1, hi: 1 }.
+  const oneSideAtBudget = [...base, ...Array.from({ length: 30 }, (_, i) => (i < 6 ? 3.5 : 1.0))];
+  assert.deepEqual(widening(oneSideAtBudget), { lo: 1, hi: 1 });
+
+  // Nhánh 1b: tổng trượt đúng biên 20% đều 2 phía (3/30 dưới + 3/30 trên = 20% <= budget) -> giữ { lo: 1, hi: 1 }.
+  const twoSideAtBudget = [...base, ...Array.from({ length: 30 }, (_, i) => (i < 3 ? 0.25 : i < 6 ? 3.5 : 1.0))];
+  assert.deepEqual(widening(twoSideAtBudget), { lo: 1, hi: 1 });
+
+  // Nhánh 2a: chỉ đuôi trên vượt 10% (loMiss = 0, hiMiss = 10/30 = 33,3%) -> lo === 1 và hi lấy đúng p80 (thấp hơn p90 khi các điểm vượt chênh lớn).
+  // 20 giá trị = 1.0, 5 giá trị nhẹ (~1.5), 5 giá trị rất lớn (~3.5): p80 rơi vào nhóm nhẹ, nhỏ hơn hẳn p90.
+  const upperGraded = [
+    ...base,
+    ...Array.from({ length: 30 }, (_, i) => (i < 20 ? 1.0 : i < 25 ? 1.6 : 3.8)),
+  ];
+  const kUp = widening(upperGraded);
+  assert.equal(kUp.lo, 1, 'không trượt dưới nên k.lo phải bằng 1');
+  assert.ok(kUp.hi > 1 && kUp.hi < 2.2, `loMiss=0 phải lấy p80 (không bị đẩy lên p90 ~3,5), nhận ${kUp.hi}`);
+
+  // Nhánh 2b: chỉ đuôi dưới vượt 20% walk-forward (10 giá trị giảm dần đều ở cuối luôn tụt dưới p10 trước đó) -> hi === 1 và lo > 1.
+  const lowerOnly = [...base, ...Array.from({ length: 30 }, (_, i) => (i < 20 ? 1.0 : 0.7 / (i - 18)))];
+  const kDown = widening(lowerOnly);
+  assert.equal(kDown.hi, 1, 'không trượt trên nên k.hi phải bằng 1');
+  assert.ok(kDown.lo > 1 && kDown.lo <= 4, `kỳ vọng k.lo > 1 và <= cap, nhận ${kDown.lo}`);
+
+  // Nhánh 3: cả 2 đuôi cùng vượt 10% walk-forward (xen kẽ giảm dần và tăng dần ở cuối) -> cả lo và hi đều > 1 (p90 mỗi đuôi).
+  const bothOver = [
+    ...base,
+    ...Array.from({ length: 30 }, (_, i) => {
+      if (i < 14) return 1.0;
+      const step = i - 13;
+      return i % 2 === 0 ? 0.6 / step : 1.5 * step;
+    }),
+  ];
+  const kBoth = widening(bothOver);
+  assert.ok(kBoth.lo > 1 && kBoth.lo <= 4, `nhánh 3 kỳ vọng k.lo > 1, nhận ${kBoth.lo}`);
+  assert.ok(kBoth.hi > 1 && kBoth.hi <= 4, `nhánh 3 kỳ vọng k.hi > 1, nhận ${kBoth.hi}`);
+
+  // Kiểm tra forecast() áp dụng bất đối xứng: 38 lệnh ổn định + 12 lệnh cuối tăng dần -> hi tăng nhưng lo không đổi.
+  const cmds = [
+    ...Array.from({ length: 38 }, (_, i) => cmd(i, 3 + (i % 2))),
+    ...Array.from({ length: 12 }, (_, i) => cmd(38 + i, 8 + i * 2)),
+  ];
+  const st = startOf(cmds, 's', [], at(60))!;
+  try {
+    tuning.calibrate = true;
+    const withCal = forecast(cmds, st)!;
+    tuning.calibrate = false;
+    const withoutCal = forecast(cmds, st)!;
+    assert.equal(withCal.status, 'ok');
+    assert.equal(withCal.lo!.usd, withoutCal.lo!.usd, 'không trượt dưới thì cận dưới không được bị tụt thêm');
+    assert.ok(withCal.hi!.usd > withoutCal.hi!.usd, 'tổng trượt > 20% lệch trên thì cận trên phải mở rộng');
+  } finally {
+    tuning.calibrate = true;
+  }
 });

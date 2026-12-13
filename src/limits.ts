@@ -4,6 +4,7 @@
 import { appendFile, mkdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { isBenchEnv } from './bench.ts';
 
 export interface Window {
   /** Phần trăm hạn mức đã dùng. */
@@ -16,6 +17,8 @@ export interface Sample {
   time: string;
   fiveHour?: Window;
   sevenDay?: Window;
+  /** Mốc ghi trong phiên bài test (bench): mặc định không dùng cho lịch sử thật. */
+  bench?: boolean;
 }
 
 const KEYS = ['fiveHour', 'sevenDay'] as const;
@@ -33,7 +36,7 @@ function readWindow(used: unknown, resetsAt: unknown): Window | undefined {
 }
 
 /** Trích số hạn mức từ JSON của thanh trạng thái. Không có số nào thì trả về null. */
-export function parseStatus(text: string, now: Date): Sample | null {
+export function parseStatus(text: string, now: Date, options: { bench?: boolean } = {}): Sample | null {
   let data: any;
   // Không in lỗi của JSON.parse: thông báo lỗi có thể chứa nội dung đầu vào.
   try { data = JSON.parse(text.replace(/^﻿/, '')); } catch { return null; }
@@ -41,10 +44,11 @@ export function parseStatus(text: string, now: Date): Sample | null {
   const fiveHour = readWindow(limits?.five_hour?.used_percentage, limits?.five_hour?.resets_at);
   const sevenDay = readWindow(limits?.seven_day?.used_percentage, limits?.seven_day?.resets_at);
   if (!fiveHour && !sevenDay) return null;
-  return { time: now.toISOString(), ...(fiveHour && { fiveHour }), ...(sevenDay && { sevenDay }) };
+  const bench = options.bench === true || isBenchEnv();
+  return { time: now.toISOString(), ...(fiveHour && { fiveHour }), ...(sevenDay && { sevenDay }), ...(bench && { bench: true }) };
 }
 
-export async function readSamples(dir: string): Promise<Sample[]> {
+export async function readSamples(dir: string, options: { includeBench?: boolean } = {}): Promise<Sample[]> {
   let text: string;
   try {
     text = await readFile(storeFile(dir), 'utf8');
@@ -56,7 +60,7 @@ export async function readSamples(dir: string): Promise<Sample[]> {
   for (const line of text.split('\n')) {
     try {
       const s = JSON.parse(line);
-      if (typeof s?.time === 'string') samples.push(s);
+      if (typeof s?.time === 'string' && (options.includeBench || !s.bench)) samples.push(s);
     } catch { /* dòng trống hoặc ghi dở: bỏ qua */ }
   }
   return samples;
@@ -69,6 +73,7 @@ export async function readSamples(dir: string): Promise<Sample[]> {
 export function current(samples: Sample[], key: (typeof KEYS)[number], now: Date): Window | undefined {
   let best: Window | undefined;
   for (const s of samples) {
+    if (s.bench) continue;
     const w = s[key];
     if (!w || w.resetsAt * 1000 <= now.getTime()) continue;
     if (!best || w.resetsAt > best.resetsAt || (w.resetsAt === best.resetsAt && w.used > best.used)) best = w;
@@ -87,6 +92,11 @@ export function isPlanUser(samples: Sample[], now: Date): boolean {
 
 /** Chỉ ghi khi có tin mới (cửa sổ mới hoặc % tăng). Trả về true nếu đã ghi. */
 export async function saveSample(dir: string, sample: Sample): Promise<boolean> {
+  if (sample.bench) {
+    await mkdir(dir, { recursive: true });
+    await appendFile(storeFile(dir), `${JSON.stringify(sample)}\n`, 'utf8');
+    return true;
+  }
   const old = await readSamples(dir);
   const now = new Date(sample.time);
   const isNews = KEYS.some((key) => {

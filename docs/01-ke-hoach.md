@@ -14,7 +14,7 @@ Tài liệu dành cho người đọc lần đầu, đối tác kỹ thuật ho�
 | Yêu cầu Node.js | `>=22.18` (chạy thẳng TypeScript, không cần build) |
 | Thư viện chạy kèm (runtime deps) | `0` (zero runtime dependencies) |
 | Nguồn dữ liệu (`--provider`) | `claude` (mặc định), `antigravity` |
-| Quy mô mã nguồn | `36` file trong `src/` · `14` file test trong `test/` |
+| Quy mô mã nguồn | `37` file trong `src/` · `15` file test trong `test/` |
 | Bảng giá API công khai (`src/pricing.ts`) | `21` mô hình (mô hình ngoài bảng trả `null`, hiển thị `?`) |
 <!-- AUTO:END:project-meta -->
 
@@ -65,6 +65,7 @@ AI thông minh hơn giúp giảm lỗi cú pháp lặp lại, nhưng không làm
 | Thanh trạng thái 1 dòng & cảnh báo `⚠` | **Đã xong** (tích hợp trực tiếp statusLine) | **Đang thử nghiệm** (CLI `statusline` xong; hook UI chờ vá `user_markdown`) |
 | Cập nhật trong lúc chạy (`running`) & báo phình | **Đã xong** (`src/statusline.ts`, `PostToolBatch`) | **Chưa làm** |
 | Chặn lệnh vượt phần còn lại & lệnh `/tf` cục bộ | **Đã xong** (`src/hooks.ts`, `src/control.ts`) | **Chưa làm** |
+| Tách dữ liệu bài test (`bench`) khỏi lịch sử thật | **Đã xong** (`src/bench.ts`, `--bench`, `QUOTACAST_BENCH=1`) | **Đã xong** (`src/bench.ts`, `.quotacast-bench`, `--bench`) |
 | Đóng gói plugin cài 1 lệnh | **Đang thử nghiệm** (đã kiểm `--plugin-dir`, chưa test macOS/Linux) | **Chưa làm** |
 
 ## 5. Kết quả đo thực tế & giới hạn cần biết
@@ -72,8 +73,10 @@ AI thông minh hơn giúp giảm lỗi cú pháp lặp lại, nhưng không làm
 Mọi con số dưới đây là số đo thật trên **1 người dùng, 1 máy Windows** (chi tiết đầy đủ ở [docs/accuracy-log.md](accuracy-log.md) và [docs/bench-log.md](bench-log.md)):
 
 - **Backtest lịch sử cũ (686 lệnh, không nhìn trước tương lai):** cách công thức trúng **84,7%**, độ rộng trung vị **10,1×**. Khi thay số bước thật vào công thức, `R² = 0,94` trên thang log (xác nhận công thức đúng, phần khó là đoán `N` trước khi chạy).
-- **Lệnh mới (~28–30 lệnh, dự báo lúc gửi):** trúng **63,3%** trước hiệu chỉnh, **66,7%** sau nới `widening` trên 30 lệnh và **67,9%** trên 28 lệnh sau đợt 2 — **chưa đạt mục tiêu `75–80%`**. Mọi lần trật đều do lệnh dài vượt cận trên.
-- **Lệnh mới sau bước 3 (19 lệnh, cập nhật trong lúc chạy):** trúng **89,5%**, độ rộng thu hẹp còn **4,7×**.
+- **Lệnh mới Claude Code (từ 2026-12-04):**
+  - *Trước khi tách bài test (32 lệnh gồm `bench-1A/2A`, `tf-bench`, `plugin-test`):* trúng **59,4%** (mốc 28 lệnh trước đó là **67,9%**, được nâng giả bởi 10/10 lệnh trúng của `bench-1A`).
+  - *Sau khi tách sạch bài test (chỉ còn **18 lệnh làm việc thật**):* trúng **50,0% (9/18)** trước khi chạy (0% dưới, 50,0% vượt cận trên, rộng trung vị **9,3×**); sau bước 3 đạt **70,0%** (10 lệnh, rộng trung vị **5,1×**). **Chưa đạt mục tiêu `75–80%`** và mẫu thật còn dưới ngưỡng tối thiểu 20 lệnh.
+- **Mốc ban đầu Antigravity (walk-forward, 37 lệnh trên máy cá nhân, 14 khoảng sạch):** trúng chung **81,1%** (30/37, dưới 6, vượt 1, rộng trung vị **24,0×**). Tách riêng giai đoạn đủ mẫu (`≥ 30` lệnh, `n = 12`): trúng **75,0%**, rộng trung vị **15,7×** (cần thêm mẫu để kéo độ rộng về `≤ 12×`).
 - **Chi phí tự tiêu thụ của công cụ:** đo thật **0,13% – 0,30%** chi phí dự án (đạt mục tiêu **< 1%**).
 - **Bài test chuẩn (`bench-log.md`):** 10/10 điểm ở cả phiên có và không có công cụ; mỗi cấu hình mới chạy 1 lần nên **chưa đủ để chứng minh tiết kiệm chi phí**.
 
@@ -87,8 +90,8 @@ Mọi con số dưới đây là số đo thật trên **1 người dùng, 1 má
 
 - **Sprint 1 (`v0.1.0`, nhánh `main` — đã xong):** đo hạn mức thật Claude Code, dự báo khoảng trước và trong khi chạy, cảnh báo lệnh lớn/pin yếu, chi phí công cụ `< 1%`, đóng gói plugin, 79 unit test.
 - **Sprint 2 (`v0.2`, nhánh hiện tại — đang làm):**
-  - *Đã xong:* hỗ trợ đầy đủ `--provider antigravity` (đọc `transcript.jsonl`, burn rate, nhận hạn mức số thực từ `agy usage --json` qua `stdin`, quy đổi token → `%`, đồng bộ `C₀ / lang / widening` và thanh trạng thái 1 dòng), cơ chế tài liệu tự đồng bộ.
-  - *Ưu tiên tiếp theo (Trụ 1):* tách dữ liệu bài test (`bench`) khỏi lịch sử thật; hiệu chỉnh dự báo lệnh dài đạt **`75–80%+`**; kiểm chứng biến kiểu tương tác & nhóm cha; dự báo theo mẫu kế hoạch; sau khi đạt mốc thì đưa lên GitHub cho 5–10 dev thử nghiệm thực tế.
+  - *Đã xong:* hỗ trợ đầy đủ `--provider antigravity` (đọc `transcript.jsonl`, burn rate, nhận hạn mức số thực từ `agy usage --json` qua `stdin`, quy đổi token → `%`, đồng bộ `C₀ / lang / widening` và thanh trạng thái 1 dòng), cơ chế tài liệu tự đồng bộ, và tách dữ liệu bài test (`bench`) khỏi lịch sử học dự báo cho cả hai nền tảng.
+  - *Ưu tiên tiếp theo (Trụ 1):* chốt phương án xử lý đứt gãy phân phối lịch sử cũ/mới (cửa sổ trượt gần đây hoặc nới bất đối xứng) + thu thêm ≥ 20 lệnh thật mới chưa nhìn để kiểm chứng mù mục tiêu **`75–80%+`**; kiểm chứng biến kiểu tương tác & nhóm cha; dự báo theo mẫu kế hoạch; sau khi đạt mốc thì đưa lên GitHub cho 5–10 dev thử nghiệm thực tế.
 - **Dài hạn:** cập nhật `running`/báo phình cho Antigravity, triển khai Policy Guardrails & Dashboard Avoidable Waste cho B2B (chỉ sau khi Trụ 1 đạt ổn định `75–80%+`), và kích hoạt telemetry opt-in sau rà soát pháp lý.
 
 ## 7. Cách bên thứ 3 tự kiểm chứng nhanh

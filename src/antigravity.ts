@@ -3,6 +3,7 @@
 import { lstat, readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { BENCH_MARKER_FILE, isBenchName } from './bench.ts';
 import { emptyTotals, lines } from './history.ts';
 import { tokensOf } from './percent.ts';
 import { costUSD } from './pricing.ts';
@@ -168,6 +169,12 @@ export async function readAntigravityHistory(rootDir = defaultAntigravityDir()):
     let current: Command | undefined;
     let cmdSeq = 0;
 
+    // Nhận diện phiên bài test: theo tên hội thoại hoặc file đánh dấu `.quotacast-bench` trong thư mục hội thoại.
+    const logsDir = path.dirname(file);
+    const sysDir = path.dirname(logsDir);
+    const convDir = path.basename(logsDir) === LOGS_DIR && path.basename(sysDir) === SYSTEM_DIR ? path.dirname(sysDir) : logsDir;
+    const convBench = isBenchName(conversationId) || !!(await safeLstat(path.join(convDir, BENCH_MARKER_FILE)));
+
     try {
       files++;
       for await (const line of lines(file)) {
@@ -181,6 +188,7 @@ export async function readAntigravityHistory(rootDir = defaultAntigravityDir()):
           cmdSeq++;
           const time = str(r.created_at);
           const stepPart = typeof r.step_index === 'number' && Number.isFinite(r.step_index) ? r.step_index : cmdSeq;
+          const isBench = convBench || r.bench === true;
           current = {
             id: `${conversationId}#${stepPart}`,
             sessionId: conversationId,
@@ -197,6 +205,7 @@ export async function readAntigravityHistory(rootDir = defaultAntigravityDir()):
             images: 0,
             imagesEnd: 0,
             durationMs: 0,
+            ...(isBench && { bench: true }),
           };
           project.commands.push(current);
           continue;

@@ -4,6 +4,7 @@
 import { bigCommand } from './alerts.ts';
 import { currentAgGroups, type AgQuotaSample } from './antigravity-quota.ts';
 import { quantile } from './backtest.ts';
+import { isBenchRecord } from './bench.ts';
 import type { Config } from './config.ts';
 import { groupOf, MIN_ALL, MIN_ANY, startStats, tuning, typical, WIDE, widening } from './forecast.ts';
 import { approx, percentSpan, toneOf, type Lang } from './messages.ts';
@@ -59,6 +60,8 @@ export interface AgStatusOptions {
   prompt?: string;
   /** % hạn mức 5 giờ hiện tại của nhóm (dùng cho `queryNow`). */
   quotaUsed?: number;
+  /** Bật true nếu muốn tính gộp cả dữ liệu bài test (mặc định loại bỏ). */
+  includeBench?: boolean;
 }
 
 export interface AgForecast {
@@ -94,6 +97,7 @@ const recordMix = (r: CommandRecord): Mix => ({
 export function agIntervals(samples: AgQuotaSample[], turns: TimelineTurn[], groupName: string): AgInterval[] {
   const points: { at: number; used: number; resetsAt: number }[] = [];
   for (const s of samples) {
+    if (s.bench) continue;
     const at = Date.parse(s.time);
     if (!Number.isFinite(at)) continue;
     const b = s.groups.find((g) => g.name === groupName)?.fiveHour;
@@ -258,7 +262,7 @@ export function forecastAgNext(
   if (conversion.method === 'none') return null;
   const past = digests(report)
     .flatMap((d) => d.records)
-    .filter((r) => modelGroupName(r.model) === groupName && !r.interrupted)
+    .filter((r) => modelGroupName(r.model) === groupName && !r.interrupted && (options.includeBench || !isBenchRecord(r)))
     .sort((a, b) => a.start.localeCompare(b.start));
   if (!past.length) return null;
 

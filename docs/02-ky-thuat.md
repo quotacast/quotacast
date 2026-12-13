@@ -20,6 +20,7 @@ Mã nguồn viết bằng TypeScript thuần chuẩn ESM (`erasableSyntaxOnly`, 
 | `backtest-format.ts` | In kết quả chạy thử. Chỉ in con số. |
 | `backtest-new.ts` | Chạy thử cách dự báo mới trên lịch sử cũ, cạnh cách A và cách B của Việc 4 trên CÙNG các lệnh. |
 | `backtest.ts` | Chạy thử dự báo trên lịch sử cũ. Chỉ làm việc với con số. Phương pháp: docs/phuong-phap.md. |
+| `bench.ts` | Nhận diện và tách dữ liệu bài test (bench) khỏi lịch sử thật khi học dự báo. |
 | `burn.ts` | Tốc độ tiêu thụ (burn rate) theo token và USD quy đổi. |
 | `cli.ts` | Điểm vào dòng lệnh (CLI): phân tích cờ `--provider`, `--dir`, `--kho` và điều phối các lệnh. |
 | `config.ts` | Cấu hình: một file duy nhất trong kho (mặc định ~/.token-forecast/cau-hinh.json). |
@@ -149,6 +150,8 @@ chi phí ≈ giá_đọc_đệm × (N × C₀ + Δ × N(N − 1) / 2)
 | `--dir <thư mục>` | thư mục lịch sử cần đọc (projects của Claude Code hoặc brain của Antigravity) |
 | `--conversation <id>` | mã hội thoại hiện tại (dùng cho statusline/log-quota Antigravity) |
 | `--prompt <chuỗi>` | lời giao việc hiện tại để trích ngôn ngữ (hoặc biến môi trường QUOTACAST_PROMPT) |
+| `--bench` | gắn thẻ phiên bài test (hoặc QUOTACAST_BENCH=1) để tách khỏi lịch sử thật |
+| `--gom-bench` | tính gộp cả dữ liệu bài test khi chạy bien-so / du-bao-thu / du-bao-moi |
 | `--so <n>` | số lệnh gần nhất cần hiện (mặc định 20, 0 = tất cả) |
 | `--kho <thư mục>` | nơi lưu số hạn mức (mặc định ~/.token-forecast) |
 
@@ -176,4 +179,6 @@ Dữ liệu được phân tách rõ theo 4 lớp (chi tiết thực thi ở `sr
 | **Không đoán giá API cho mô hình lạ** | Tránh sai số âm thầm; `costUSD()` trả `null`, hiển thị `?`/`+` và cảnh báo rõ tên mô hình chưa có giá. Quy đổi `%` cho Antigravity tính thẳng từ 4 loại token, không phụ thuộc USD. |
 | **Dùng `remaining_fraction` số thực của `agy usage --json` qua `stdin`** | Log cục bộ Antigravity không lưu `%` hạn mức; `agy usage --json` trả số thực chính xác 16 chữ số theo từng nhóm (`Gemini Models`, `Claude and GPT models`). Nhận qua `stdin` giữ `quotacast` 100% không gọi mạng và cho phép hiệu chuẩn `rough` ngay từ 1 khoảng sạch (lên `nonNegativeFit` 4 loại token từ 30 khoảng sạch). |
 | **Tách `C₀` theo `conversationId` trên Antigravity** | Nếu không truyền `conversationId`, một hội thoại mới tinh sẽ bị kế thừa `endContext` lớn của hội thoại dài khác. Đã bổ sung `--conversation` + `--prompt` (hoặc `QUOTACAST_PROMPT`) để hội thoại mới luôn dùng `startStats`. |
+| **Tách dữ liệu bài test (`bench`) theo cờ/thư mục, không lọc theo `topic=bench`** | Các phiên bench tự động (`bench-1A/2A`, `tf-bench`, `plugin-test`) từng làm đẹp giả độ trúng lệnh mới (10/10 lệnh `bench-1A`) và làm nhiễu `startStats`/`typical`/`widening`. Đã tách mặc định trong `src/bench.ts` qua `QUOTACAST_BENCH=1`, `--bench`, file `.quotacast-bench` (Antigravity) và tên thư mục bench chuẩn — nhưng giữ lại lệnh gắn `topic=bench` trong dự án thật vì đó là công việc phát triển thật. |
+| **Chưa chỉnh hệ số `forecast.ts` sau chẩn đoán 18 lệnh thật Claude Code** | Khi tách sạch bench, 18 lệnh thật chỉ trúng **50,0%** (9/18 đều trượt vượt cận trên) do 754 lệnh cũ (`N` trung vị 2) đè 18 lệnh mới (`p90 N = 32,5`) và `widening` nới đối xứng phản ứng chậm. Giữ nguyên `forecast.ts` vì 18 lệnh đã bị nhìn (< 20 mẫu tối thiểu); việc đổi sang cửa sổ gần đây hay nới bất đối xứng cần chốt đánh đổi sản phẩm và đo mù trên mẫu mới. |
 | **Giới hạn hiển thị hook UI trên Antigravity App `2.40.0`** | Theo spec nội bộ, `PreInvocation` hỗ trợ `metadata.user_markdown` hiển thị inline 0 token, nhưng backend Antigravity tới bản `2.40.0` đang bị lỗi `proto_utils.go` (`cannot convert string to message`) làm hủy toàn bộ `injectSteps` khi `metadata` khác rỗng. Tạm thời hook cục bộ dùng `systemMessage` thuần (~30–35 token/lượt) hoặc chạy trực tiếp `node src/cli.ts statusline --provider antigravity` (0 token) cho tới khi Antigravity vá lỗi. |

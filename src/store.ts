@@ -1,5 +1,6 @@
 // Kho của token-forecast trên máy (mặc định ~/.token-forecast). Chỉ chứa mã và con số.
 // Lịch sử của Claude Code chỉ được đọc.
+import { isBenchRecord } from './bench.ts';
 import { readConfig } from './config.ts';
 import { normalizeLabels, type Label } from './labels.ts';
 import { randomBytes } from 'node:crypto';
@@ -116,5 +117,5 @@ export async function loadDataset(store: string): Promise<Dataset> {
   return combine(await readDigests(store), await readSamples(store));
 }
 
-/** Lệnh dùng được để học: không bị ngắt, không lẫn phần dùng ở ngoài, tính được giá. */
-export const learnable = (r: Dataset['records'][number]) => !r.interrupted && !r.quota?.mixed && !r.unpriced;
+/** Lệnh dùng được để học: không bị ngắt, không lẫn phần dùng ở ngoài, tính được giá, không phải bài test (bench). */
+export const learnable = (r: Dataset['records'][number]) => !r.interrupted && !r.quota?.mixed && !r.unpriced && !isBenchRecord(r);

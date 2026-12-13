@@ -4,6 +4,7 @@
 // Quy tắc riêng tư: chỉ trích tên nhóm mô hình, mã cửa sổ, % đã dùng và mốc reset; bỏ mọi trường khác.
 import { appendFile, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { isBenchEnv } from './bench.ts';
 
 export interface AgBucket {
   /** Mã cửa sổ từ agy, ví dụ: gemini-5h, gemini-weekly, 3p-5h, 3p-weekly. */
@@ -27,6 +28,8 @@ export interface AgQuotaSample {
   provider: 'antigravity';
   time: string;
   groups: AgGroup[];
+  /** Mốc ghi trong phiên bài test (bench): mặc định không dùng cho lịch sử thật. */
+  bench?: boolean;
 }
 
 const BUCKET_KEYS = ['fiveHour', 'weekly'] as const;
@@ -72,7 +75,7 @@ function readBucket(raw: any): { kind: BucketKey; bucket: AgBucket } | null {
  * Trích số hạn mức từ đầu ra JSON của `agy usage --json`.
  * Trả về null nếu JSON hỏng, status lỗi hoặc không có bucket hạn mức hợp lệ nào.
  */
-export function parseAgUsage(text: string, now: Date): AgQuotaSample | null {
+export function parseAgUsage(text: string, now: Date, options: { bench?: boolean } = {}): AgQuotaSample | null {
   let data: any;
   // Không in lỗi JSON.parse để tránh lộ nội dung đầu vào.
   try { data = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { return null; }
@@ -103,10 +106,11 @@ export function parseAgUsage(text: string, now: Date): AgQuotaSample | null {
     }
   }
   if (!groups.length) return null;
-  return { provider: 'antigravity', time: now.toISOString(), groups };
+  const bench = options.bench === true || isBenchEnv();
+  return { provider: 'antigravity', time: now.toISOString(), groups, ...(bench && { bench: true }) };
 }
 
-export async function readAgSamples(dir: string): Promise<AgQuotaSample[]> {
+export async function readAgSamples(dir: string, options: { includeBench?: boolean } = {}): Promise<AgQuotaSample[]> {
   let text: string;
   try {
     text = await readFile(agStoreFile(dir), 'utf8');
@@ -119,7 +123,7 @@ export async function readAgSamples(dir: string): Promise<AgQuotaSample[]> {
     if (!line.trim()) continue;
     try {
       const s = JSON.parse(line);
-      if (s?.provider === 'antigravity' && typeof s.time === 'string' && Array.isArray(s.groups)) {
+      if (s?.provider === 'antigravity' && typeof s.time === 'string' && Array.isArray(s.groups) && (options.includeBench || !s.bench)) {
         samples.push(s);
       }
     } catch { /* dòng ghi dở: bỏ qua */ }
@@ -139,6 +143,7 @@ export function currentAgBucket(samples: AgQuotaSample[], groupName: string, key
   const nowMs = now.getTime();
 
   for (const s of samples) {
+    if (s.bench) continue;
     const g = s.groups.find((x) => x.name === groupName);
     const b = g?.[key];
     if (!b) continue;
@@ -157,6 +162,7 @@ export function currentAgBucket(samples: AgQuotaSample[], groupName: string, key
 export function currentAgGroups(samples: AgQuotaSample[], now: Date): AgGroup[] {
   const names: string[] = [];
   for (const s of samples) {
+    if (s.bench) continue;
     for (const g of s.groups) {
       if (!names.includes(g.name)) names.push(g.name);
     }
@@ -186,6 +192,11 @@ function isBucketNew(next: AgBucket, best: AgBucket | undefined): boolean {
 
 /** Chỉ ghi khi có thay đổi mới (nhóm mới, cửa sổ mới hoặc % tăng). Trả về true nếu đã ghi. */
 export async function saveAgSample(dir: string, sample: AgQuotaSample): Promise<boolean> {
+  if (sample.bench) {
+    await mkdir(dir, { recursive: true });
+    await appendFile(agStoreFile(dir), `${JSON.stringify(sample)}\n`, 'utf8');
+    return true;
+  }
   const old = await readAgSamples(dir);
   const now = new Date(sample.time);
   const isNews = sample.groups.some((g) =>

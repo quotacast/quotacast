@@ -1,4 +1,5 @@
 // Bản ghi lệnh: chỉ gồm mã, mốc giờ và con số. 4 loại token giữ riêng cho từng bước và từng lệnh.
+import { isBenchName } from './bench.ts';
 import type { ToolUse } from './actions.ts';
 import { factsOf, wroteScript, type Facts } from './auto-label.ts';
 import { draftLabel, intentOf, normalizeLabels, type Interaction, type Label, type Topic, type WorkType } from './labels.ts';
@@ -70,6 +71,8 @@ export interface CommandRecord {
   unpriced: boolean;
   /** Phiên này lệch với số Claude Code tự ghi. */
   missingData: boolean;
+  /** Bản ghi thuộc phiên bài test (bench); mặc định bị loại khỏi lịch sử học dự báo. */
+  bench?: boolean;
 }
 
 export interface Digest {
@@ -151,6 +154,7 @@ function record(project: string, c: Command, around: Around): CommandRecord | nu
     interrupted: c.interrupted,
     unpriced: c.totals.unpricedTurns > 0,
     missingData: around.missingData,
+    ...((c.bench || isBenchName(project) || isBenchName(c.sessionId)) && { bench: true }),
   };
 }
 

@@ -50,6 +50,8 @@ const HELP = `token-forecast: bảng chi phí token từ lịch sử Claude Code
   --dir <thư mục>        thư mục lịch sử cần đọc (projects của Claude Code hoặc brain của Antigravity)
   --conversation <id>    mã hội thoại hiện tại (dùng cho statusline/log-quota Antigravity)
   --prompt <chuỗi>       lời giao việc hiện tại để trích ngôn ngữ (hoặc biến môi trường QUOTACAST_PROMPT)
+  --bench                gắn thẻ phiên bài test (hoặc QUOTACAST_BENCH=1) để tách khỏi lịch sử thật
+  --gom-bench            tính gộp cả dữ liệu bài test khi chạy bien-so / du-bao-thu / du-bao-moi
   --so <n>               số lệnh gần nhất cần hiện (mặc định 20, 0 = tất cả)
   --kho <thư mục>        nơi lưu số hạn mức (mặc định ~/.token-forecast)`;
 
@@ -86,12 +88,12 @@ async function recordLimits(store: string): Promise<number> {
 }
 
 /** Ghi hạn mức Antigravity từ đầu ra JSON của `agy usage --json` pipe qua stdin (không gọi mạng). */
-async function recordAgLimits(store: string, brainDir: string, options: AgStatusOptions): Promise<number> {
+async function recordAgLimits(store: string, brainDir: string, options: AgStatusOptions, bench = false): Promise<number> {
   let raw = '';
   try { raw = await readStdin(); } catch { /* đầu vào quá lớn: bỏ qua */ }
   const now = new Date();
   const config = await readConfig(store);
-  const sample = parseAgUsage(raw, now);
+  const sample = parseAgUsage(raw, now, { bench });
   let samples: AgQuotaSample[] = sample ? [sample] : [];
   let failed = false;
   try {
@@ -122,8 +124,10 @@ type Provider = 'claude' | 'antigravity';
 async function main(): Promise<number> {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { provider: { type: 'string' }, dir: { type: 'string' }, conversation: { type: 'string' }, prompt: { type: 'string' }, so: { type: 'string' }, kho: { type: 'string' }, tu: { type: 'string' }, den: { type: 'string' }, truoc: { type: 'string' }, 'khong-hieu-chinh': { type: 'boolean' }, help: { type: 'boolean' } },
+    options: { provider: { type: 'string' }, dir: { type: 'string' }, conversation: { type: 'string' }, prompt: { type: 'string' }, bench: { type: 'boolean' }, 'gom-bench': { type: 'boolean' }, so: { type: 'string' }, kho: { type: 'string' }, tu: { type: 'string' }, den: { type: 'string' }, truoc: { type: 'string' }, 'khong-hieu-chinh': { type: 'boolean' }, help: { type: 'boolean' } },
   });
+  if (values.bench) process.env.QUOTACAST_BENCH = '1';
+  const includeBench = values['gom-bench'] === true;
   const [typed = 'du-an', name] = positionals;
   // Tên tiếng Việt cũ là tên phụ (thanh trạng thái chung vẫn gọi "ghi-han-muc").
   const command = Object.hasOwn(ALIASES, typed) ? ALIASES[typed]! : typed;
@@ -146,8 +150,9 @@ async function main(): Promise<number> {
   const agStatusOpts: AgStatusOptions = {
     ...(values.conversation && { conversationId: values.conversation }),
     ...(agPrompt && { prompt: agPrompt }),
+    ...(includeBench && { includeBench: true }),
   };
-  if (provider === 'antigravity' && command === 'log-quota') return recordAgLimits(store, values.dir ?? defaultAntigravityDir(), agStatusOpts);
+  if (provider === 'antigravity' && command === 'log-quota') return recordAgLimits(store, values.dir ?? defaultAntigravityDir(), agStatusOpts, values.bench === true);
   if (provider === 'antigravity' && command === 'statusline') return showAgStatusLine(store, values.dir ?? defaultAntigravityDir(), agStatusOpts);
   if (provider === 'antigravity' && command === 'quota') {
     const config = await readConfig(store);
@@ -198,7 +203,7 @@ async function main(): Promise<number> {
 
   if (command === 'bien-so') {
     if (values['khong-hieu-chinh']) tuning.calibrate = false;
-    console.log(experimentText(await loadDataset(store), await readMarks(store), values.tu ?? NEW_SINCE, values.den));
+    console.log(experimentText(await loadDataset(store), await readMarks(store), values.tu ?? NEW_SINCE, values.den, includeBench));
     return 0;
   }
 
@@ -217,13 +222,13 @@ async function main(): Promise<number> {
   }
 
   if (command === 'du-bao-thu') {
-    const { items, skipped } = buildItems(report);
+    const { items, skipped } = buildItems(report, { includeBench });
     if (items.length === 0) {
       console.log(`Không đủ lệnh có giá mô hình để chạy dự báo thử (bỏ ${skipped.unpriced} lệnh chưa biết giá, ${skipped.noMainStep} lệnh không có bước chính).`);
       return 0;
     }
     console.log(backtestReport(items, runBacktest(items, report.compactions), skipped, await readSamples(store)));
-  } else if (command === 'du-bao-moi') console.log(comparisonText(compare(report, values.tu)));
+  } else if (command === 'du-bao-moi') console.log(comparisonText(compare(report, values.tu, includeBench)));
   else if (command === 'quy-doi') console.log(quotaReport(convert(await readSamples(store), report.timeline)));
   else if (command === 'du-an') console.log(provider === 'antigravity' ? antigravityProjectTable(report) : projectTable(report));
   else if (command === 'mo-hinh') console.log(modelTable(report));

@@ -1,0 +1,11 @@
+{
+  "name": "quotacast",
+  "owner": { "name": "quotacast maintainers" },
+  "plugins": [
+    {
+      "name": "quotacast",
+      "source": "./",
+      "description": "Forecast and control AI token spend in Claude Code. Local only."
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+# Bản sao lưu lịch sử: không bao giờ commit
+token-forecast-backup/
+*backup*/
+
+# Lịch sử thật của Claude Code
+.claude/
+*.jsonl
+tool-results/
+file-history/
+
+# Ngoại lệ: dữ liệu mẫu GIẢ dùng cho kiểm thử
+!test/fixtures/**/*.jsonl
+
+# Thông tin đăng nhập, khóa
+.credentials.json
+.env
+.env.*
+
+# Thư viện và file sinh ra
+node_modules/
+dist/
+*.log

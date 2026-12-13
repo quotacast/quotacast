@@ -14,7 +14,7 @@ export const MIN_GROUP = 20;
 export const MIN_ALL = 30;
 /** Dưới chừng này lệnh thì không đưa ra khoảng, chỉ có mức tối thiểu. */
 export const MIN_ANY = 5;
-const WIDE = { lo: 0.25, hi: 6 };
+export const WIDE = { lo: 0.25, hi: 6 };
 /** Hiệu chỉnh khoảng theo độ lệch các lệnh gần đây (docs/accuracy-log.md, 2026-12-06). Chốt trước khi chạy. */
 export const CALIBRATION = { recent: 30, target: 0.8, cap: 4, minRatios: 10 };
 /** Tắt để so sánh trước/sau (chỉ dùng khi đo). */

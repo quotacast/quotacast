@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { agQuotaReport, parseAgUsage, readAgSamples, saveAgSample, type AgQuotaSample } from './antigravity-quota.ts';
-import { agStatusLineFull } from './antigravity-status.ts';
+import { agStatusLineFull, type AgStatusOptions } from './antigravity-status.ts';
 import { defaultAntigravityDir, readAntigravityHistory } from './antigravity.ts';
 import { antigravityProjectTable, burnRateLines } from './burn.ts';
 import { readConfig } from './config.ts';
@@ -46,10 +46,12 @@ const HELP = `token-forecast: bảng chi phí token từ lịch sử Claude Code
   config [k=v]       xem hoặc đổi cấu hình, ví dụ big-command=0.25 (tên phụ: cau-hinh)
   hook               dùng làm hook của Claude Code (đọc JSON từ đầu vào)
 
-  --provider <tên>   nguồn dữ liệu: claude (mặc định) hoặc antigravity
-  --dir <thư mục>    thư mục lịch sử cần đọc (projects của Claude Code hoặc brain của Antigravity)
-  --so <n>           số lệnh gần nhất cần hiện (mặc định 20, 0 = tất cả)
-  --kho <thư mục>    nơi lưu số hạn mức (mặc định ~/.token-forecast)`;
+  --provider <tên>       nguồn dữ liệu: claude (mặc định) hoặc antigravity
+  --dir <thư mục>        thư mục lịch sử cần đọc (projects của Claude Code hoặc brain của Antigravity)
+  --conversation <id>    mã hội thoại hiện tại (dùng cho statusline/log-quota Antigravity)
+  --prompt <chuỗi>       lời giao việc hiện tại để trích ngôn ngữ (hoặc biến môi trường QUOTACAST_PROMPT)
+  --so <n>               số lệnh gần nhất cần hiện (mặc định 20, 0 = tất cả)
+  --kho <thư mục>        nơi lưu số hạn mức (mặc định ~/.token-forecast)`;
 
 const MAX_STDIN = 5 * 1024 * 1024;
 
@@ -84,7 +86,7 @@ async function recordLimits(store: string): Promise<number> {
 }
 
 /** Ghi hạn mức Antigravity từ đầu ra JSON của `agy usage --json` pipe qua stdin (không gọi mạng). */
-async function recordAgLimits(store: string, brainDir: string): Promise<number> {
+async function recordAgLimits(store: string, brainDir: string, options: AgStatusOptions): Promise<number> {
   let raw = '';
   try { raw = await readStdin(); } catch { /* đầu vào quá lớn: bỏ qua */ }
   const now = new Date();
@@ -99,19 +101,19 @@ async function recordAgLimits(store: string, brainDir: string): Promise<number> 
   } catch { failed = true; }
   const report = await readAntigravityHistory(brainDir).catch(() => null);
   const suffix = failed ? (config.ngon_ngu === 'vi' ? ' (không ghi được file)' : ' (cannot write file)') : '';
-  console.log(`${agStatusLineFull(samples, report, config, now).line}${suffix}`);
+  console.log(`${agStatusLineFull(samples, report, config, now, options).line}${suffix}`);
   return 0;
 }
 
 /** Xem nhanh thanh trạng thái 1 dòng của Antigravity từ các mốc đã lưu và transcript cục bộ. */
-async function showAgStatusLine(store: string, brainDir: string): Promise<number> {
+async function showAgStatusLine(store: string, brainDir: string, options: AgStatusOptions): Promise<number> {
   const now = new Date();
   const [config, samples, report] = await Promise.all([
     readConfig(store),
     readAgSamples(store),
     readAntigravityHistory(brainDir).catch(() => null),
   ]);
-  console.log(agStatusLineFull(samples, report, config, now).line);
+  console.log(agStatusLineFull(samples, report, config, now, options).line);
   return 0;
 }
 
@@ -120,7 +122,7 @@ type Provider = 'claude' | 'antigravity';
 async function main(): Promise<number> {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { provider: { type: 'string' }, dir: { type: 'string' }, so: { type: 'string' }, kho: { type: 'string' }, tu: { type: 'string' }, den: { type: 'string' }, truoc: { type: 'string' }, 'khong-hieu-chinh': { type: 'boolean' }, help: { type: 'boolean' } },
+    options: { provider: { type: 'string' }, dir: { type: 'string' }, conversation: { type: 'string' }, prompt: { type: 'string' }, so: { type: 'string' }, kho: { type: 'string' }, tu: { type: 'string' }, den: { type: 'string' }, truoc: { type: 'string' }, 'khong-hieu-chinh': { type: 'boolean' }, help: { type: 'boolean' } },
   });
   const [typed = 'du-an', name] = positionals;
   // Tên tiếng Việt cũ là tên phụ (thanh trạng thái chung vẫn gọi "ghi-han-muc").
@@ -140,8 +142,13 @@ async function main(): Promise<number> {
   }
 
   const store = values.kho ?? defaultStoreDir();
-  if (provider === 'antigravity' && command === 'log-quota') return recordAgLimits(store, values.dir ?? defaultAntigravityDir());
-  if (provider === 'antigravity' && command === 'statusline') return showAgStatusLine(store, values.dir ?? defaultAntigravityDir());
+  const agPrompt = values.prompt ?? process.env.QUOTACAST_PROMPT;
+  const agStatusOpts: AgStatusOptions = {
+    ...(values.conversation && { conversationId: values.conversation }),
+    ...(agPrompt && { prompt: agPrompt }),
+  };
+  if (provider === 'antigravity' && command === 'log-quota') return recordAgLimits(store, values.dir ?? defaultAntigravityDir(), agStatusOpts);
+  if (provider === 'antigravity' && command === 'statusline') return showAgStatusLine(store, values.dir ?? defaultAntigravityDir(), agStatusOpts);
   if (provider === 'antigravity' && command === 'quota') {
     const config = await readConfig(store);
     console.log(agQuotaReport(await readAgSamples(store), new Date(), config.ngon_ngu));

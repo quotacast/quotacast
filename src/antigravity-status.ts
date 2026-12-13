@@ -1,18 +1,22 @@
 // Quy đổi token → % hạn mức 5 giờ và thanh trạng thái 1 dòng cho Antigravity.
-// 100% cục bộ, không gọi mạng; tái sử dụng lõi percent.ts, forecast.ts, backtest.ts, records.ts, messages.ts.
+// 100% cục bộ, không gọi mạng; tái sử dụng trực tiếp lõi forecast.ts, alerts.ts, statusline.ts,
+// variables.ts, signals.ts, percent.ts, backtest.ts, records.ts và messages.ts.
+import { bigCommand } from './alerts.ts';
 import { currentAgGroups, type AgQuotaSample } from './antigravity-quota.ts';
-import { median, quantile } from './backtest.ts';
+import { quantile } from './backtest.ts';
 import type { Config } from './config.ts';
-import { MIN_ALL, MIN_ANY, startStats, typical } from './forecast.ts';
-import { approx, percentSpan, type Lang } from './messages.ts';
+import { groupOf, MIN_ALL, MIN_ANY, startStats, tuning, typical, WIDE, widening } from './forecast.ts';
+import { approx, percentSpan, toneOf, type Lang } from './messages.ts';
 import { emptyMix, KINDS, MIN_WEIGHTS, nonNegativeFit, type Mix } from './percent.ts';
 import { digests, type CommandRecord } from './records.ts';
+import { languageOf } from './signals.ts';
+import type { Level } from './statusline.ts';
 import type { Report, TimelineTurn } from './types.ts';
+import { PROVEN, queryNow, type Signal } from './variables.ts';
 
 const SLACK_MS = 30_000;
 const RESET_JITTER_SEC = 120;
 const MIN_RISE = 1e-6;
-const WIDE = { lo: 0.25, hi: 6 };
 
 /** Ánh xạ tên mô hình trong transcript.jsonl sang tên nhóm hạn mức trong `agy usage --json`. */
 export function modelGroupName(model: string): string {
@@ -48,12 +52,29 @@ export type AgConversion =
   | { method: 'rough'; points: number; perMillionTokens: number }
   | { method: 'none'; points: number };
 
+export interface AgStatusOptions {
+  /** Mã hội thoại hiện tại (từ hook `conversationId` hoặc `--conversation`). */
+  conversationId?: string;
+  /** Lời giao việc hiện tại (chỉ đọc trong bộ nhớ để trích mã `lang` qua `languageOf`). */
+  prompt?: string;
+  /** % hạn mức 5 giờ hiện tại của nhóm (dùng cho `queryNow`). */
+  quotaUsed?: number;
+}
+
 export interface AgForecast {
   status: 'ok' | 'thin';
   lo: number;
   hi: number;
   min: number;
+  /** Ngữ cảnh nền C₀ đã dùng để dự báo. */
+  c0: number;
+  cold: boolean;
+  /** Hệ số nới hiệu chỉnh từ `widening(ratios)`. */
+  wideningFactor: number;
+  /** Tín hiệu đã thu hẹp nhóm (ví dụ `['lang']`). */
+  signals: Signal[];
   conversion: AgConversion;
+  /** Số lệnh trong nhóm dùng để dự báo. */
   commands: number;
 }
 
@@ -195,35 +216,18 @@ function insertSorted(sorted: number[], v: number) {
 }
 const middleOf = (s: number[]) => (s.length ? (s[(s.length - 1) >> 1]! + s[s.length >> 1]!) / 2 : 0);
 
-/** Dự báo khoảng % hạn mức 5 giờ của lệnh kế tiếp cho một nhóm mô hình Antigravity. */
-export function forecastAgNext(report: Report, groupName: string, conversion: AgConversion, now: Date): AgForecast | null {
-  if (conversion.method === 'none') return null;
-  const records = digests(report)
-    .flatMap((d) => d.records)
-    .filter((r) => modelGroupName(r.model) === groupName && !r.interrupted)
-    .sort((a, b) => a.start.localeCompare(b.start));
-  if (!records.length) return null;
-
-  const stats = startStats(records);
-  const last = records.reduce<CommandRecord>((a, b) => (b.lastStep > a.lastStep ? b : a), records[0]!);
-  const warm = Number.isFinite(Date.parse(last.lastStep)) && now.getTime() - Date.parse(last.lastStep) <= last.ttlMs;
-  const c0 = warm ? last.endContext : (stats.context || last.c0);
-  if (!(c0 > 0)) return null;
-  const cold = !warm;
-  const shared = Math.min(stats.read, c0);
-
-  const t = typical(records);
-  const minPct = agToPercent(conversion, formulaMix(c0, shared, cold, 1, 0, 0));
-  const centerPct = agToPercent(conversion, formulaMix(c0, shared, cold, t.n, t.delta, t.o));
-  if (minPct === null || centerPct === null || !(centerPct > 0)) return null;
-
-  // Tỷ số sai số không nhìn trước tương lai (mỗi lệnh chỉ so với các lệnh đứng trước nó).
+/**
+ * Độ phân tán không nhìn trước tương lai (đồng bộ với `errorRatios` của `forecast.ts`):
+ * mỗi lệnh cũ so với công thức dùng mức giữa của các lệnh đứng TRƯỚC nó trong nhóm.
+ */
+function agErrorRatios(list: CommandRecord[], shared: number, conversion: AgConversion): number[] {
+  const sorted = [...list].sort((a, b) => a.start.localeCompare(b.start));
   const ns: number[] = [], deltas: number[] = [], os: number[] = [], ratios: number[] = [];
-  for (const p of records) {
+  for (const p of sorted) {
     if (ns.length >= MIN_ANY) {
       const f = agToPercent(
         conversion,
-        formulaMix(p.c0, Math.min(stats.read, p.c0), p.cold, middleOf(ns), Math.max(0, middleOf(deltas)), middleOf(os)),
+        formulaMix(p.c0, Math.min(shared, p.c0), p.cold, middleOf(ns), Math.max(0, middleOf(deltas)), middleOf(os)),
       );
       const actual = agToPercent(conversion, recordMix(p));
       if (f !== null && f > 0 && actual !== null && actual > 0) ratios.push(actual / f);
@@ -232,17 +236,85 @@ export function forecastAgNext(report: Report, groupName: string, conversion: Ag
     insertSorted(os, p.o);
     if (p.delta !== null) insertSorted(deltas, p.delta);
   }
+  return ratios;
+}
 
-  const thin = records.length < MIN_ALL || ratios.length < 15;
+/**
+ * Dự báo khoảng % hạn mức 5 giờ của lệnh kế tiếp cho một nhóm mô hình Antigravity.
+ * Đồng bộ hoàn toàn với `hooks.ts` + `forecast.ts`:
+ * - Khi có `conversationId`: lấy `C₀` từ đúng hội thoại đó; hội thoại mới dùng `startStats` (không lấy của hội thoại khác).
+ * - Khi không có `conversationId`: fallback lấy hội thoại mới nhất trong nhóm.
+ * - Khi có `prompt`: rút `lang` qua `languageOf` → `queryNow` → `groupOf(..., PROVEN)`.
+ * - Áp dụng `agErrorRatios` + `WIDE` + `widening(ratios)` đúng như `forecast.ts`.
+ */
+export function forecastAgNext(
+  report: Report,
+  groupName: string,
+  conversion: AgConversion,
+  now: Date,
+  minGroup = 20,
+  options: AgStatusOptions = {},
+): AgForecast | null {
+  if (conversion.method === 'none') return null;
+  const past = digests(report)
+    .flatMap((d) => d.records)
+    .filter((r) => modelGroupName(r.model) === groupName && !r.interrupted)
+    .sort((a, b) => a.start.localeCompare(b.start));
+  if (!past.length) return null;
+
+  const stats = startStats(past);
+  let own: CommandRecord[];
+  if (options.conversationId) {
+    own = past.filter((r) => r.session === options.conversationId);
+  } else {
+    const latest = past.reduce<CommandRecord>((a, b) => (b.lastStep > a.lastStep ? b : a), past[0]!);
+    own = past.filter((r) => r.session === latest.session);
+  }
+  const last = own[own.length - 1];
+  const c0 = last ? last.endContext : stats.context;
+  if (!(c0 > 0)) return null;
+  const cold = !last || !Number.isFinite(Date.parse(last.lastStep)) || now.getTime() - Date.parse(last.lastStep) > last.ttlMs;
+  const shared = Math.min(stats.read, c0);
+
+  const lang = options.prompt ? languageOf(options.prompt) : undefined;
+  const query = queryNow(own, now.toISOString(), {
+    ...(lang && { lang }),
+    ...(options.quotaUsed !== undefined && { quota: options.quotaUsed }),
+  });
+  const group = groupOf(past, undefined, minGroup, query, PROVEN);
+  if (!group.list.length) return null;
+
+  const t = typical(group.list);
+  const minPct = agToPercent(conversion, formulaMix(c0, shared, cold, 1, 0, 0));
+  const centerPct = agToPercent(conversion, formulaMix(c0, shared, cold, t.n, t.delta, t.o));
+  if (minPct === null || centerPct === null || !(centerPct > 0)) return null;
+
+  const ratios = agErrorRatios(group.list, stats.read, conversion);
+  const thin = past.length < MIN_ALL || ratios.length < minGroup - MIN_ANY;
   let loR = ratios.length ? quantile(ratios, 0.1) : WIDE.lo;
   let hiR = ratios.length ? quantile(ratios, 0.9) : WIDE.hi;
   if (thin) {
     loR = Math.min(loR || WIDE.lo, WIDE.lo);
     hiR = Math.max(hiR || WIDE.hi, WIDE.hi);
   }
+  const k = thin || !tuning.calibrate ? 1 : widening(ratios);
+  loR /= k;
+  hiR *= k;
+
   const lo = Math.max(minPct, centerPct * loR);
   const hi = Math.max(lo, centerPct * hiR);
-  return { status: thin ? 'thin' : 'ok', lo, hi, min: minPct, conversion, commands: records.length };
+  return {
+    status: thin ? 'thin' : 'ok',
+    lo,
+    hi,
+    min: minPct,
+    c0,
+    cold,
+    wideningFactor: k,
+    signals: group.signals,
+    conversion,
+    commands: group.list.length,
+  };
 }
 
 function formatPct(v: number, lang: Lang): string {
@@ -268,26 +340,42 @@ function afterSpan(lang: Lang, left: number, lo: number, hi: number): string {
   return `${a === b ? a : `${a}–${b}`}%`;
 }
 
+/** Dấu trung thực khớp `marksOf` của `src/statusline.ts`. */
+function agMarksOf(lang: Lang, fc: AgForecast): string {
+  const vi = lang === 'vi';
+  const marks = [
+    fc.status !== 'ok' && (vi ? 'ít dữ liệu' : 'little data'),
+    fc.conversion.method === 'rough' && (vi ? 'thô' : 'rough'),
+  ].filter(Boolean).join(', ');
+  return marks ? ` (${marks})` : '';
+}
+
 const localClock = (resetsAt: number) => new Date(resetsAt * 1000).toLocaleString('sv-SE').slice(11, 16);
 const PIPE_HINT = 'agy usage --json | node src/cli.ts log-quota --provider antigravity';
 
+const LEVEL_RANK: Record<Level, number> = { normal: 0, warn: 1, alert: 2 };
+
 export interface AgStatusResult {
   line: string;
+  level: Level;
   warn: boolean;
 }
 
 /**
- * Thanh trạng thái 1 dòng cho Antigravity:
+ * Thanh trạng thái 1 dòng cho Antigravity, đồng bộ chuẩn `statusline.ts` + `alerts.ts`:
  * - Ẩn nhóm đang ở 0% (nếu tất cả đều 0% thì hiện 1 dòng gọn).
- * - Đủ dữ liệu quy đổi: `Gemini: 5h X% (đặt lại HH:MM) · tuần Y% · lệnh tới ~a–b% · còn lại ~c–d%`
- * - Chưa đủ mốc: `Gemini: 5h X% (đặt lại HH:MM) · tuần Y% · (cần thêm mốc % để dự báo lệnh tới)`
- * - Tự gắn `⚠` ở đầu dòng nếu 5h còn ≤ 20% hoặc lệnh tới dự kiến ngốn ≥ 25% phần còn lại.
+ * - Đủ dữ liệu quy đổi: `Gemini: [⚠ ]5h X% (đặt lại HH:MM) · tuần Y% · [⚠ ]lệnh tới ~a–b% · còn lại sau đó ~c–d%[ (ít dữ liệu, thô)]`
+ * - Chưa đủ mốc: `Gemini: [⚠ ]5h X% (đặt lại HH:MM) · tuần Y% · (cần thêm mốc % để dự báo lệnh tới)`
+ * - Ngưỡng khớp `config.ts` & `alerts.ts`: pin yếu `left <= 20%` (`warn`) / `left <= 10%` (`alert`);
+ *   lệnh lớn nghiêm ngặt `hi > 0.25 * left` (`warn`) / `hi > left` (`alert`).
+ * - Đặt `⚠` sát từng mục bị cảnh báo (`⚠ 5h ...`, `⚠ lệnh tới ...`).
  */
 export function agStatusLineFull(
   samples: AgQuotaSample[],
   report: Report | null,
   config: Config,
   now: Date,
+  options: AgStatusOptions = {},
 ): AgStatusResult {
   const lang = config.ngon_ngu;
   const vi = lang === 'vi';
@@ -297,6 +385,7 @@ export function agStatusLineFull(
       line: vi
         ? `Antigravity: chưa có số hạn mức (pipe: ${PIPE_HINT})`
         : `Antigravity: no quota data yet (pipe: ${PIPE_HINT})`,
+      level: 'normal',
       warn: false,
     };
   }
@@ -307,40 +396,48 @@ export function agStatusLineFull(
       line: vi
         ? 'Antigravity: tất cả nhóm 0% (5h & tuần còn 100%)'
         : 'Antigravity: all groups 0% (5h & weekly 100% left)',
+      level: 'normal',
       warn: false,
     };
   }
 
-  const lowThreshold = config.muc_pin.length ? Math.max(...config.muc_pin) : 20;
-  const bigShare = config.nguong_lenh_lon;
-  let warn = false;
+  let overall: Level = 'normal';
 
   const rendered = active.map((g) => {
     const label = shortGroupName(g.name);
     const segs: string[] = [];
-    const left5h = g.fiveHour ? Math.max(0, 100 - g.fiveHour.used) : undefined;
+    const used5h = g.fiveHour?.used;
+    const left5h = used5h === undefined ? undefined : Math.max(0, 100 - used5h);
+    const tone = left5h === undefined ? 'calm' : toneOf(config.muc_pin, left5h);
 
     if (g.fiveHour) {
       const reset = g.fiveHour.resetsAt !== undefined
         ? ` (${vi ? 'đặt lại' : 'resets'} ${localClock(g.fiveHour.resetsAt)})`
         : '';
-      segs.push(`5h ${formatPct(g.fiveHour.used, lang)}${reset}`);
-      if (left5h! <= lowThreshold) warn = true;
+      segs.push(`${tone !== 'calm' ? '⚠ ' : ''}5h ${formatPct(g.fiveHour.used, lang)}${reset}`);
     }
     if (g.weekly) {
       segs.push(`${vi ? 'tuần' : 'week'} ${formatPct(g.weekly.used, lang)}`);
     }
 
     const conversion = report ? learnAgConversion(agIntervals(samples, report.timeline, g.name)) : { method: 'none' as const, points: 0 };
-    const fc = report ? forecastAgNext(report, g.name, conversion, now) : null;
+    const fc = report
+      ? forecastAgNext(report, g.name, conversion, now, config.nhom_toi_thieu, { ...options, ...(used5h !== undefined && { quotaUsed: used5h }) })
+      : null;
+
+    const big = fc ? bigCommand(config, fc.hi, used5h) : null;
+    const groupLevel: Level = big?.over || tone === 'critical' ? 'alert' : big || tone === 'low' ? 'warn' : 'normal';
+    if (LEVEL_RANK[groupLevel] > LEVEL_RANK[overall]) overall = groupLevel;
 
     if (fc) {
       const span = approx(percentSpan(lang, fc.lo, fc.hi));
-      segs.push(`${vi ? 'lệnh tới' : 'next'} ${span}`);
+      const marks = agMarksOf(lang, fc);
+      const nextPart = `${big ? '⚠ ' : ''}${vi ? 'lệnh tới' : 'next'} ${span}`;
       if (left5h !== undefined) {
         const after = approx(afterSpan(lang, left5h, fc.lo, fc.hi));
-        segs.push(`${vi ? 'còn lại' : 'left'} ${after}`);
-        if (fc.hi >= bigShare * left5h || fc.hi > left5h) warn = true;
+        segs.push(`${nextPart} · ${vi ? 'còn lại sau đó' : 'left after'} ${after}${marks}`);
+      } else {
+        segs.push(`${nextPart}${marks}`);
       }
     } else {
       segs.push(vi ? '(cần thêm mốc % để dự báo lệnh tới)' : '(need more % samples to forecast next task)');
@@ -349,6 +446,5 @@ export function agStatusLineFull(
     return `${label}: ${segs.join(' · ')}`;
   });
 
-  const body = rendered.join(' | ');
-  return { line: warn ? `⚠ ${body}` : body, warn };
+  return { line: rendered.join(' | '), level: overall, warn: overall !== 'normal' };
 }

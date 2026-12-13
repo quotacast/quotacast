@@ -15,6 +15,7 @@ import {
   modelGroupName,
 } from '../src/antigravity-status.ts';
 import { DEFAULTS } from '../src/config.ts';
+import { tuning } from '../src/forecast.ts';
 
 const cli = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
 const BASE = Date.parse('2026-12-13T17:00:00Z');
@@ -41,43 +42,59 @@ function sampleAt(min: number, g5h: number, gWk: number, t5h = 0, tWk = 0): AgQu
   };
 }
 
+interface MockCommand {
+  conv?: string;
+  min: number;
+  model: string;
+  content?: string;
+  steps: { inTok: number; readTok: number; outTok: number }[];
+}
+
 async function makeMockBrain(
-  commands: { min: number; model: string; steps: { inTok: number; readTok: number; outTok: number }[] }[],
+  commands: MockCommand[],
 ): Promise<{ root: string; cleanup: () => Promise<void> }> {
   const root = await mkdtemp(path.join(tmpdir(), 'tf-ag-status-'));
-  const logsDir = path.join(root, 'conv-mock-001', '.system_generated', 'logs');
-  await mkdir(logsDir, { recursive: true });
-  const rows: string[] = [];
-  let idx = 0;
+  const byConv = new Map<string, MockCommand[]>();
   for (const cmd of commands) {
-    rows.push(JSON.stringify({
-      step_index: idx++,
-      source: 'USER_EXPLICIT',
-      type: 'USER_INPUT',
-      status: 'DONE',
-      created_at: atMin(cmd.min),
-      content: 'mock task',
-    }));
-    cmd.steps.forEach((s, k) => {
+    const conv = cmd.conv ?? 'conv-mock-001';
+    const list = byConv.get(conv) ?? [];
+    list.push(cmd);
+    byConv.set(conv, list);
+  }
+  for (const [conv, list] of byConv) {
+    const logsDir = path.join(root, conv, '.system_generated', 'logs');
+    await mkdir(logsDir, { recursive: true });
+    const rows: string[] = [];
+    let idx = 0;
+    for (const cmd of list) {
       rows.push(JSON.stringify({
         step_index: idx++,
-        source: 'MODEL',
-        type: 'PLANNER_RESPONSE',
+        source: 'USER_EXPLICIT',
+        type: 'USER_INPUT',
         status: 'DONE',
-        created_at: atMin(cmd.min + k * 0.5 + 0.1),
-        model: cmd.model,
-        input_tokens: s.inTok,
-        cache_read_tokens: s.readTok,
-        output_tokens: s.outTok,
+        created_at: atMin(cmd.min),
+        content: cmd.content ?? 'mock task',
       }));
-    });
+      cmd.steps.forEach((s, k) => {
+        rows.push(JSON.stringify({
+          step_index: idx++,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          status: 'DONE',
+          created_at: atMin(cmd.min + k * 0.1 + 0.05),
+          model: cmd.model,
+          input_tokens: s.inTok,
+          cache_read_tokens: s.readTok,
+          output_tokens: s.outTok,
+        }));
+      });
+    }
+    await writeFile(path.join(logsDir, 'transcript.jsonl'), rows.join('\n') + '\n', 'utf8');
   }
-  await writeFile(path.join(logsDir, 'transcript.jsonl'), rows.join('\n') + '\n', 'utf8');
   return { root, cleanup: () => rm(root, { recursive: true, force: true }) };
 }
 
-test('agy status: hiệu chuẩn số thực từ 2 mốc cùng cửa sổ 5h (kể cả mô hình chưa có giá USD) và hiện dự báo 1 dòng', async () => {
-  // Mô hình gemini-4-neon-high chưa có giá USD, tổng 1.000.000 token giữa phút 10 và phút 20 -> tăng đúng 1.5% (từ 6.6187% lên 8.1187%).
+test('agy status: hiệu chuẩn số thực từ 2 mốc cùng cửa sổ 5h (kể cả mô hình chưa có giá USD) và hiện chuẩn statusline', async () => {
   const mock = await makeMockBrain([
     { min: 2, model: 'gemini-4-neon-high', steps: [{ inTok: 15_000, readTok: 0, outTok: 500 }, { inTok: 5_000, readTok: 15_000, outTok: 500 }] },
     { min: 12, model: 'gemini-4-neon-high', steps: [{ inTok: 100_000, readTok: 400_000, outTok: 5_000 }, { inTok: 95_000, readTok: 395_000, outTok: 5_000 }] },
@@ -104,7 +121,8 @@ test('agy status: hiệu chuẩn số thực từ 2 mốc cùng cửa sổ 5h (k
 
     const out = agStatusLineFull(samples, report, DEFAULTS, new Date(atMin(21)));
     assert.equal(out.warn, false);
-    assert.match(out.line, /^Gemini: 5h 8,1% \(đặt lại \d\d:\d\d\) · tuần 9,5% · lệnh tới ~.+% · còn lại ~.+%$/);
+    assert.equal(out.level, 'normal');
+    assert.match(out.line, /^Gemini: 5h 8,1% \(đặt lại \d\d:\d\d\) · tuần 9,5% · lệnh tới ~.+% · còn lại sau đó ~.+% \(ít dữ liệu, thô\)$/);
     assert.ok(!out.line.includes('Claude'), 'nhóm Claude/GPT ở 0% phải được tự động ẩn');
     assert.equal(out.line.split('\n').length, 1);
   } finally {
@@ -112,81 +130,239 @@ test('agy status: hiệu chuẩn số thực từ 2 mốc cùng cửa sổ 5h (k
   }
 });
 
-test('agy status: chưa đủ mốc (1 mốc hoặc 0% chênh lệch hoặc không có token cục bộ) thì không tự đoán', async () => {
+test('agy status (a): hội thoại mới KHÔNG kế thừa C₀ của hội thoại dài khác; bỏ trống --conversation thì fallback hội thoại mới nhất', async () => {
+  const mock = await makeMockBrain([
+    // Hội thoại dài trải qua nhiều lệnh: mở đầu C₀ = 15.000, dần tăng tới endContext = 200.000 (Δ chỉ 5.000/bước).
+    {
+      conv: 'conv-long',
+      min: 2,
+      model: 'gemini-4-neon-high',
+      steps: [
+        { inTok: 15_000, readTok: 0, outTok: 500 },
+        { inTok: 5_000, readTok: 15_000, outTok: 500 },
+      ],
+    },
+    {
+      conv: 'conv-long',
+      min: 4,
+      model: 'gemini-4-neon-high',
+      steps: [
+        { inTok: 5_000, readTok: 189_000, outTok: 500 },
+        { inTok: 5_000, readTok: 194_000, outTok: 1_000 },
+      ],
+    },
+  ]);
+  try {
+    const report = await readAntigravityHistory(mock.root);
+    const conv = { method: 'rough' as const, points: 2, perMillionTokens: 1.0 };
+
+    // 1. Đúng mã hội thoại dài -> lấy endContext = 200.000.
+    const fcLong = forecastAgNext(report, 'Gemini Models', conv, new Date(atMin(6)), 20, { conversationId: 'conv-long' });
+    assert.ok(fcLong);
+    assert.equal(fcLong.c0, 200_000);
+    assert.equal(fcLong.cold, false);
+
+    // 2. Mã hội thoại mới tinh chưa có lịch sử -> lấy startStats (15.000), cold = true, dự báo nhỏ hơn hẳn hội thoại dài.
+    const fcNew = forecastAgNext(report, 'Gemini Models', conv, new Date(atMin(6)), 20, { conversationId: 'conv-brand-new' });
+    assert.ok(fcNew);
+    assert.equal(fcNew.c0, 15_000);
+    assert.equal(fcNew.cold, true);
+    assert.ok(fcNew.hi < fcLong.hi / 5, 'hội thoại mới không được kế thừa C₀ của hội thoại dài khác');
+
+    // 3. Không truyền conversationId -> giữ fallback hội thoại mới nhất (conv-long).
+    const fcFallback = forecastAgNext(report, 'Gemini Models', conv, new Date(atMin(6)), 20);
+    assert.ok(fcFallback);
+    assert.equal(fcFallback.c0, 200_000);
+  } finally {
+    await mock.cleanup();
+  }
+});
+
+test('agy status (b): lọc nhóm theo tín hiệu lang từ prompt khi đủ >= 20 lệnh mỗi nhóm', async () => {
+  const cmds: MockCommand[] = [];
+  // 22 lệnh tiếng Việt: ngắn (2 bước mỗi lệnh).
+  for (let i = 0; i < 22; i++) {
+    cmds.push({
+      conv: `conv-vi-${i}`,
+      min: i * 2,
+      model: 'gemini-4-neon-high',
+      content: 'sửa giúp tôi lỗi nhỏ trong tập tin này',
+      steps: [
+        { inTok: 15_000, readTok: 0, outTok: 300 },
+        { inTok: 2_000, readTok: 15_000, outTok: 300 },
+      ],
+    });
+  }
+  // 22 lệnh tiếng Anh: dài (10 bước mỗi lệnh).
+  for (let i = 0; i < 22; i++) {
+    cmds.push({
+      conv: `conv-en-${i}`,
+      min: 60 + i * 2,
+      model: 'gemini-4-neon-high',
+      content: 'please refactor the entire module and verify every test case',
+      steps: Array.from({ length: 10 }, (_, k) => ({
+        inTok: k === 0 ? 15_000 : 3_000,
+        readTok: k === 0 ? 0 : 15_000 + (k - 1) * 3_000,
+        outTok: 800,
+      })),
+    });
+  }
+  const mock = await makeMockBrain(cmds);
+  try {
+    const report = await readAntigravityHistory(mock.root);
+    const conv = { method: 'rough' as const, points: 5, perMillionTokens: 1.0 };
+
+    const fcVi = forecastAgNext(report, 'Gemini Models', conv, new Date(atMin(150)), 20, {
+      conversationId: 'conv-new',
+      prompt: 'kiểm tra giúp tôi phần định dạng tiếng Việt',
+    });
+    const fcEn = forecastAgNext(report, 'Gemini Models', conv, new Date(atMin(150)), 20, {
+      conversationId: 'conv-new',
+      prompt: 'please review this typescript architecture carefully',
+    });
+    assert.ok(fcVi && fcEn);
+    assert.deepEqual(fcVi.signals, ['lang']);
+    assert.deepEqual(fcEn.signals, ['lang']);
+    assert.equal(fcVi.commands, 22);
+    assert.equal(fcEn.commands, 22);
+    assert.ok(fcEn.hi > fcVi.hi * 3, 'nhóm tiếng Anh (10 bước) phải dự báo lớn hơn hẳn nhóm tiếng Việt (2 bước)');
+  } finally {
+    await mock.cleanup();
+  }
+});
+
+test('agy status (c): có áp dụng widening(ratios) khi đủ >= 30 lệnh và phương sai tăng dần', async () => {
+  // 35 lệnh: 15 lệnh đầu rất đều (N = 2), 20 lệnh sau dao động mạnh hơn (N = 1 hoặc N = 12) để kích hoạt widening > 1.
+  const cmds: MockCommand[] = [];
+  for (let i = 0; i < 35; i++) {
+    const n = i < 15 ? 2 : (i % 2 === 0 ? 1 : 12);
+    cmds.push({
+      conv: `conv-w-${i}`,
+      min: i * 2,
+      model: 'gemini-4-neon-high',
+      content: 'please run this task',
+      steps: Array.from({ length: n }, (_, k) => ({
+        inTok: k === 0 ? 15_000 : 2_000,
+        readTok: k === 0 ? 0 : 15_000 + (k - 1) * 2_000,
+        outTok: 400,
+      })),
+    });
+  }
+  const mock = await makeMockBrain(cmds);
+  try {
+    const report = await readAntigravityHistory(mock.root);
+    const conv = { method: 'rough' as const, points: 10, perMillionTokens: 1.0 };
+
+    tuning.calibrate = true;
+    const withCal = forecastAgNext(report, 'Gemini Models', conv, new Date(atMin(100)), 20, { conversationId: 'conv-new' });
+    tuning.calibrate = false;
+    const withoutCal = forecastAgNext(report, 'Gemini Models', conv, new Date(atMin(100)), 20, { conversationId: 'conv-new' });
+
+    assert.ok(withCal && withoutCal);
+    assert.equal(withCal.status, 'ok');
+    assert.ok(withCal.wideningFactor > 1, `kỳ vọng wideningFactor > 1, nhận ${withCal.wideningFactor}`);
+    assert.equal(withoutCal.wideningFactor, 1);
+    assert.ok(withCal.hi > withoutCal.hi, 'cận trên sau widening phải rộng hơn trước khi hiệu chỉnh');
+  } finally {
+    tuning.calibrate = true;
+    await mock.cleanup();
+  }
+});
+
+test('agy status (d): đặt ⚠ đúng từng mục với ngưỡng > nghiêm ngặt, phân biệt warn/alert và gắn đúng nhãn trung thực', async () => {
+  // Tạo 1 lệnh 200.000 token giữa phút 10..20.
+  const mock = await makeMockBrain([
+    { min: 12, model: 'gemini-4-neon-high', steps: [{ inTok: 100_000, readTok: 95_000, outTok: 5_000 }] },
+  ]);
+  try {
+    const report = await readAntigravityHistory(mock.root);
+
+    // 1. Pin yếu (left = 18% <= 20%) chưa hiệu chuẩn -> ⚠ đặt sát 5h, level = 'warn'.
+    const lowWarn = agStatusLineFull([sampleAt(10, 82, 40)], report, DEFAULTS, new Date(atMin(11)));
+    assert.equal(lowWarn.level, 'warn');
+    assert.equal(lowWarn.warn, true);
+    assert.match(lowWarn.line, /^Gemini: ⚠ 5h 82% \(đặt lại \d\d:\d\d\) · tuần 40% · \(cần thêm mốc % để dự báo lệnh tới\)$/);
+
+    // 2. Pin nguy kịch (left = 10% <= 10%) -> level = 'alert', vẫn ⚠ sát 5h.
+    const lowAlert = agStatusLineFull([sampleAt(10, 90, 40)], report, DEFAULTS, new Date(atMin(11)));
+    assert.equal(lowAlert.level, 'alert');
+    assert.match(lowAlert.line, /^Gemini: ⚠ 5h 90%/);
+
+    // 3. Kiểm tra ngưỡng lệnh lớn NGHIÊM NGẶT `hi > 0.25 * left`:
+    // Dùng hội thoại mới (`conversationId: 'conv-new'`) nên C₀ = 195k, o = 5k -> tổng công thức = đúng 200k token.
+    // Khi used = 28% (left = 72%, 0.25 * left = 18,0%) và rise = 3,0% (25% -> 28%) -> center = 3,0%, WIDE hi = 6 * 3,0% = đúng 18,0%.
+    // Vì 18,0 > 18,0 là FALSE (nghiêm ngặt >) -> KHÔNG bật ⚠!
+    const exactBoundary = agStatusLineFull(
+      [sampleAt(10, 25, 10), sampleAt(20, 28, 12)],
+      report,
+      DEFAULTS,
+      new Date(atMin(21)),
+      { conversationId: 'conv-new' },
+    );
+    assert.equal(exactBoundary.level, 'normal', `tại đúng biên 25% phải không cảnh báo: ${exactBoundary.line}`);
+    assert.ok(!exactBoundary.line.includes('⚠'), `không được gắn ⚠ tại đúng biên 25%: ${exactBoundary.line}`);
+    assert.match(exactBoundary.line, /còn lại sau đó ~.+% \(ít dữ liệu, thô\)$/);
+
+    // 4. Vượt nhẹ biên (rise = 3,1% -> hi = 18,6% > 18,0%, trong khi left = 72% > 20%) -> chỉ gắn ⚠ sát `lệnh tới`, KHÔNG gắn trước `5h`, level = 'warn'.
+    const bigOnly = agStatusLineFull(
+      [sampleAt(10, 24.9, 10), sampleAt(20, 28, 12)],
+      report,
+      DEFAULTS,
+      new Date(atMin(21)),
+      { conversationId: 'conv-new' },
+    );
+    assert.equal(bigOnly.level, 'warn');
+    assert.match(bigOnly.line, /^Gemini: 5h 28% \(đặt lại \d\d:\d\d\) · tuần 12% · ⚠ lệnh tới ~.+% · còn lại sau đó ~.+% \(ít dữ liệu, thô\)$/);
+
+    // 5. Vượt hẳn phần còn lại (rise = 15% -> hi = 90% > left = 80%) -> level = 'alert', ⚠ sát `lệnh tới`.
+    const overAll = agStatusLineFull(
+      [sampleAt(10, 5, 10), sampleAt(20, 20, 12)],
+      report,
+      DEFAULTS,
+      new Date(atMin(21)),
+    );
+    assert.equal(overAll.level, 'alert');
+    assert.match(overAll.line, /· ⚠ lệnh tới ~/);
+  } finally {
+    await mock.cleanup();
+  }
+});
+
+test('agy status: chưa đủ mốc (1 mốc, 0% chênh lệch, hoặc dùng ở ngoài) không tự đoán; ẩn nhóm 0%', async () => {
   const mock = await makeMockBrain([
     { min: 2, model: 'gemini-4-neon-high', steps: [{ inTok: 15_000, readTok: 0, outTok: 500 }] },
   ]);
   try {
     const report = await readAntigravityHistory(mock.root);
 
-    // Chỉ có 1 mốc -> chưa hiệu chuẩn.
     const oneSample = [sampleAt(10, 8.2, 9.4)];
     assert.equal(learnAgConversion(agIntervals(oneSample, report.timeline, 'Gemini Models')).method, 'none');
     const out1 = agStatusLineFull(oneSample, report, DEFAULTS, new Date(atMin(11)));
-    assert.equal(out1.warn, false);
+    assert.equal(out1.level, 'normal');
     assert.match(out1.line, /^Gemini: 5h 8,2% \(đặt lại \d\d:\d\d\) · tuần 9,4% · \(cần thêm mốc % để dự báo lệnh tới\)$/);
 
-    // 2 mốc nhưng 0% chênh lệch -> không tự đoán.
-    const flatSamples = [sampleAt(10, 8.2, 9.4), sampleAt(20, 8.2, 9.4)];
-    assert.equal(learnAgConversion(agIntervals(flatSamples, report.timeline, 'Gemini Models')).method, 'none');
+    assert.equal(learnAgConversion(agIntervals([sampleAt(10, 8.2, 9.4), sampleAt(20, 8.2, 9.4)], report.timeline, 'Gemini Models')).method, 'none');
 
-    // 2 mốc có tăng % nhưng không có token nào phát sinh giữa 2 mốc (dùng ở ngoài) -> không dùng để học.
-    const externalSamples = [sampleAt(10, 8.2, 9.4), sampleAt(20, 10.5, 9.8)];
-    const spans = agIntervals(externalSamples, report.timeline, 'Gemini Models');
-    assert.equal(spans.length, 1);
-    assert.equal(spans[0]!.external, true);
-    assert.equal(spans[0]!.clean, false);
-    assert.equal(learnAgConversion(spans).method, 'none');
+    const extSpans = agIntervals([sampleAt(10, 8.2, 9.4), sampleAt(20, 10.5, 9.8)], report.timeline, 'Gemini Models');
+    assert.equal(extSpans.length, 1);
+    assert.equal(extSpans[0]!.external, true);
+    assert.equal(extSpans[0]!.clean, false);
+    assert.equal(learnAgConversion(extSpans).method, 'none');
+
+    const allZero = agStatusLineFull([sampleAt(10, 0, 0, 0, 0)], null, DEFAULTS, new Date(atMin(11)));
+    assert.match(allZero.line, /tất cả nhóm 0%/);
+
+    const both = agStatusLineFull([sampleAt(10, 12.4, 20.1, 3.5, 5.0)], null, DEFAULTS, new Date(atMin(11)));
+    assert.match(both.line, /^Gemini: 5h 12,4% .+ \| Claude\/GPT: 5h 3,5% /);
+    assert.equal(modelGroupName('gemini-4-neon-high'), 'Gemini Models');
+    assert.equal(modelGroupName('claude-sonnet-5-5'), 'Claude and GPT models');
+    assert.equal(modelGroupName('unknown-local'), '');
   } finally {
     await mock.cleanup();
   }
 });
 
-test('agy status: ẩn nhóm 0%, hiện dòng gọn khi tất cả đều 0%, và tách riêng từng nhóm khi cả 2 cùng có phát sinh', async () => {
-  const allZero = [sampleAt(10, 0, 0, 0, 0)];
-  const outZero = agStatusLineFull(allZero, null, DEFAULTS, new Date(atMin(11)));
-  assert.equal(outZero.warn, false);
-  assert.match(outZero.line, /tất cả nhóm 0%/);
-
-  // Cả 2 nhóm đều > 0%: hiện cả Gemini và Claude/GPT trên cùng 1 dòng, mỗi nhóm tự hiệu chuẩn riêng.
-  const bothActive = [sampleAt(10, 12.4, 20.1, 3.5, 5.0)];
-  const outBoth = agStatusLineFull(bothActive, null, DEFAULTS, new Date(atMin(11)));
-  assert.match(outBoth.line, /^Gemini: 5h 12,4% .+ \| Claude\/GPT: 5h 3,5% /);
-  assert.equal(modelGroupName('gemini-4-neon-high'), 'Gemini Models');
-  assert.equal(modelGroupName('claude-sonnet-5-5'), 'Claude and GPT models');
-  assert.equal(modelGroupName('unknown-local'), '');
-});
-
-test('agy status: tự gắn ⚠ khi hạn mức 5h còn ≤ 20% HOẶC lệnh tới ngốn ≥ 25% phần còn lại', async () => {
-  const mock = await makeMockBrain([
-    // Mỗi lệnh ~200k token; giữa phút 10..20 chạy 1 lệnh 200k token làm tăng 10% -> dự báo lệnh tới sẽ rất lớn (vượt 25% phần còn lại).
-    { min: 12, model: 'gemini-4-neon-high', steps: [{ inTok: 100_000, readTok: 95_000, outTok: 5_000 }] },
-  ]);
-  try {
-    const report = await readAntigravityHistory(mock.root);
-
-    // Trường hợp 1: hạn mức 5h còn 18% (<= 20%) dù chưa hiệu chuẩn -> phải gắn ⚠.
-    const lowSamples = [sampleAt(10, 82, 40)];
-    const lowOut = agStatusLineFull(lowSamples, report, DEFAULTS, new Date(atMin(11)));
-    assert.equal(lowOut.warn, true);
-    assert.ok(lowOut.line.startsWith('⚠ Gemini: 5h 82%'));
-
-    // Trường hợp 2: hạn mức 5h còn tận 80% (> 20%), nhưng lệnh tới dự kiến (cận trên) >= 25% phần còn lại (>= 20%) -> phải gắn ⚠.
-    const heavySamples = [
-      sampleAt(10, 10, 10),
-      sampleAt(20, 20, 12), // 200k token ngốn 10% -> cận trên WIDE 6x ~60% >= 25% * 80% (= 20%)
-    ];
-    const heavyOut = agStatusLineFull(heavySamples, report, DEFAULTS, new Date(atMin(21)));
-    assert.equal(heavyOut.warn, true);
-    assert.ok(heavyOut.line.startsWith('⚠ Gemini: 5h 20%'));
-    assert.match(heavyOut.line, /lệnh tới ~.+% · còn lại ~.+%/);
-  } finally {
-    await mock.cleanup();
-  }
-});
-
-test('agy status: từ 30 khoảng sạch chuyển sang hồi quy 4 loại token (nonNegativeFit) và lệnh CLI statusline chạy đúng', async () => {
-  // Tạo 30 khoảng sạch giả lập để kiểm tra nhánh weights.
+test('agy status: 30 khoảng sạch chuyển sang nonNegativeFit (weights) và CLI statusline hỗ trợ --conversation và --prompt', async () => {
   const intervals = Array.from({ length: 30 }, (_, i) => ({
     resetsAt: RESET_5H,
     from: BASE + i * 60_000,
@@ -201,23 +377,24 @@ test('agy status: từ 30 khoảng sạch chuyển sang hồi quy 4 loại token
   assert.equal(conv.method, 'weights');
   assert.equal(conv.points, 30);
 
-  // Kiểm tra lệnh CLI `statusline --provider antigravity` trên kho & brain giả lập.
   const nowMs = Date.now();
   const store = await mkdtemp(path.join(tmpdir(), 'tf-ag-cli-sl-'));
   const brain = await mkdtemp(path.join(tmpdir(), 'tf-ag-cli-br-'));
   try {
-    const logsDir = path.join(brain, 'conv-cli', '.system_generated', 'logs');
+    const logsDir = path.join(brain, 'conv-cli-long', '.system_generated', 'logs');
     await mkdir(logsDir, { recursive: true });
     const t1 = new Date(nowMs - 10 * 60_000).toISOString();
-    const tTurn = new Date(nowMs - 5 * 60_000).toISOString();
+    const tTurn1 = new Date(nowMs - 6 * 60_000).toISOString();
+    const tTurn2 = new Date(nowMs - 5 * 60_000).toISOString();
     const t2 = new Date(nowMs - 1 * 60_000).toISOString();
     const resetFuture = Math.floor((nowMs + 3 * 3_600_000) / 1000);
 
     await writeFile(
       path.join(logsDir, 'transcript.jsonl'),
       [
-        JSON.stringify({ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: tTurn, content: 'test' }),
-        JSON.stringify({ step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: tTurn, model: 'gemini-4-neon-high', input_tokens: 50_000, cache_read_tokens: 450_000, output_tokens: 2_000 }),
+        JSON.stringify({ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: tTurn1, content: 'test' }),
+        JSON.stringify({ step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: tTurn1, model: 'gemini-4-neon-high', input_tokens: 15_000, cache_read_tokens: 0, output_tokens: 1_000 }),
+        JSON.stringify({ step_index: 2, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: tTurn2, model: 'gemini-4-neon-high', input_tokens: 35_000, cache_read_tokens: 250_000, output_tokens: 2_000 }),
       ].join('\n') + '\n',
       'utf8',
     );
@@ -239,10 +416,21 @@ test('agy status: từ 30 khoảng sạch chuyển sang hồi quy 4 loại token
     };
     await writeFile(agStoreFile(store), `${JSON.stringify(s1)}\n${JSON.stringify(s2)}\n`, 'utf8');
 
-    const line = execFileSync(process.execPath, [cli, 'statusline', '--provider', 'antigravity', '--kho', store, '--dir', brain], { encoding: 'utf8' }).trim();
-    assert.equal(line.split('\n').length, 1);
-    assert.match(line, /^Gemini: 5h 5,8% \(đặt lại \d\d:\d\d\) · tuần 8,1% · lệnh tới ~.+% · còn lại ~.+%$/);
-    assert.ok(!line.includes('Claude'));
+    const lineLong = execFileSync(
+      process.execPath,
+      [cli, 'statusline', '--provider', 'antigravity', '--kho', store, '--dir', brain, '--conversation', 'conv-cli-long', '--prompt', 'sửa lỗi giúp tôi'],
+      { encoding: 'utf8' },
+    ).trim();
+    const lineNew = execFileSync(
+      process.execPath,
+      [cli, 'statusline', '--provider', 'antigravity', '--kho', store, '--dir', brain, '--conversation', 'conv-brand-new', '--prompt', 'sửa lỗi giúp tôi'],
+      { encoding: 'utf8' },
+    ).trim();
+
+    assert.match(lineLong, /^Gemini: 5h 5,8% \(đặt lại \d\d:\d\d\) · tuần 8,1% · lệnh tới ~.+% · còn lại sau đó ~.+% \(ít dữ liệu, thô\)$/);
+    assert.match(lineNew, /^Gemini: 5h 5,8% \(đặt lại \d\d:\d\d\) · tuần 8,1% · lệnh tới ~.+% · còn lại sau đó ~.+% \(ít dữ liệu, thô\)$/);
+    assert.notEqual(lineLong, lineNew, 'hội thoại mới tinh phải có khoảng dự báo khác hội thoại dài');
+    assert.ok(!lineLong.includes('Claude'));
   } finally {
     await rm(store, { recursive: true, force: true });
     await rm(brain, { recursive: true, force: true });

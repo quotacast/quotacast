@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { defaultAntigravityDir, readAntigravityHistory } from './antigravity.ts';
+import { antigravityProjectTable, burnRateLines } from './burn.ts';
 import { tuning } from './forecast.ts';
 import { parseArgs } from 'node:util';
 import { backtestReport, quotaReport } from './backtest-format.ts';
@@ -15,12 +17,12 @@ import { ALIASES, runControl } from './control.ts';
 import { defaultStoreDir, readSamples } from './limits.ts';
 import { convert } from './quota.ts';
 import { statusLine } from './statusline.ts';
-import { learnAll, loadDataset } from './store.ts';
+import { learnAll, learnReport, loadDataset } from './store.ts';
 
-const HELP = `token-forecast: bảng chi phí token từ lịch sử Claude Code (chỉ đọc, chạy trên máy)
+const HELP = `token-forecast: bảng chi phí token từ lịch sử Claude Code hoặc Antigravity (chỉ đọc, chạy trên máy)
 
-  du-an              chi phí theo dự án (mặc định)
-  lenh <tên dự án>   chi phí theo từng lệnh của một dự án
+  du-an              chi phí theo dự án / hội thoại (mặc định)
+  lenh <tên dự án>   chi phí theo từng lệnh của một dự án / hội thoại
   mo-hinh            số đầy đủ theo mô hình, để đối chiếu
   quota              % hạn mức đã dùng, theo số ghi được gần nhất (tên phụ: han-muc)
   log-quota          dùng làm lệnh thanh trạng thái của Claude Code (tên phụ: ghi-han-muc)
@@ -40,7 +42,8 @@ const HELP = `token-forecast: bảng chi phí token từ lịch sử Claude Code
   config [k=v]       xem hoặc đổi cấu hình, ví dụ big-command=0.25 (tên phụ: cau-hinh)
   hook               dùng làm hook của Claude Code (đọc JSON từ đầu vào)
 
-  --dir <thư mục>    thư mục "projects" cần đọc
+  --provider <tên>   nguồn dữ liệu: claude (mặc định) hoặc antigravity
+  --dir <thư mục>    thư mục lịch sử cần đọc (projects của Claude Code hoặc brain của Antigravity)
   --so <n>           số lệnh gần nhất cần hiện (mặc định 20, 0 = tất cả)
   --kho <thư mục>    nơi lưu số hạn mức (mặc định ~/.token-forecast)`;
 
@@ -76,16 +79,24 @@ async function recordLimits(store: string): Promise<number> {
   return 0;
 }
 
+type Provider = 'claude' | 'antigravity';
+
 async function main(): Promise<number> {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { dir: { type: 'string' }, so: { type: 'string' }, kho: { type: 'string' }, tu: { type: 'string' }, den: { type: 'string' }, truoc: { type: 'string' }, 'khong-hieu-chinh': { type: 'boolean' }, help: { type: 'boolean' } },
+    options: { provider: { type: 'string' }, dir: { type: 'string' }, so: { type: 'string' }, kho: { type: 'string' }, tu: { type: 'string' }, den: { type: 'string' }, truoc: { type: 'string' }, 'khong-hieu-chinh': { type: 'boolean' }, help: { type: 'boolean' } },
   });
   const [typed = 'du-an', name] = positionals;
   // Tên tiếng Việt cũ là tên phụ (thanh trạng thái chung vẫn gọi "ghi-han-muc").
   const command = Object.hasOwn(ALIASES, typed) ? ALIASES[typed]! : typed;
   const limit = Number(values.so ?? (positionals[0] === 'telemetry' ? 1 : 20));
   if (values.help) { console.log(HELP); return 0; }
+  const rawProvider = (values.provider ?? 'claude').toLowerCase();
+  if (rawProvider !== 'claude' && rawProvider !== 'antigravity') {
+    console.error(`Nguồn dữ liệu không hỗ trợ: ${values.provider}. Hỗ trợ: claude, antigravity.`);
+    return 1;
+  }
+  const provider: Provider = rawProvider;
   if (!['du-an', 'lenh', 'mo-hinh', 'quota', 'log-quota', 'dont-ask', 'config', 'labels', 'du-bao-thu', 'du-bao-moi', 'quy-doi', 'hoc', 'so-do', 'hook', 'chi-phi-cong-cu', 'overhead', 'bien-so', 'telemetry'].includes(command) || !Number.isInteger(limit) || limit < 0 ||
       (command === 'lenh' && !name)) {
     console.error(HELP);
@@ -93,6 +104,10 @@ async function main(): Promise<number> {
   }
 
   const store = values.kho ?? defaultStoreDir();
+  if (provider === 'antigravity' && (command === 'quota' || command === 'quy-doi')) {
+    console.log('Log cục bộ của Antigravity không có % hạn mức. Hãy chạy `quotacast --provider antigravity` để xem số token, tốc độ tiêu thụ và chi phí USD quy đổi.');
+    return 0;
+  }
   if (command === 'log-quota') return recordLimits(store);
 
   if (command === 'hook') return runHook(store);
@@ -133,13 +148,15 @@ async function main(): Promise<number> {
     return 0;
   }
 
-  const dir = values.dir ?? defaultProjectsDir();
+  const dir = values.dir ?? (provider === 'antigravity' ? defaultAntigravityDir() : defaultProjectsDir());
   if (command === 'hoc') {
-    const list = await learnAll(dir, store);
+    const list = provider === 'antigravity'
+      ? await learnReport(await readAntigravityHistory(dir), store)
+      : await learnAll(dir, store);
     console.log(`Đã ghi ${list.length} phiên, ${list.reduce((a, d) => a + d.records.length, 0)} lệnh vào ${store}.`);
     return 0;
   }
-  const report = await readHistory(dir);
+  const report = provider === 'antigravity' ? await readAntigravityHistory(dir) : await readHistory(dir);
   if (report.projects.length === 0) {
     console.error(`Không tìm thấy lịch sử trong: ${dir}`);
     return 1;
@@ -147,10 +164,14 @@ async function main(): Promise<number> {
 
   if (command === 'du-bao-thu') {
     const { items, skipped } = buildItems(report);
+    if (items.length === 0) {
+      console.log(`Không đủ lệnh có giá mô hình để chạy dự báo thử (bỏ ${skipped.unpriced} lệnh chưa biết giá, ${skipped.noMainStep} lệnh không có bước chính).`);
+      return 0;
+    }
     console.log(backtestReport(items, runBacktest(items, report.compactions), skipped, await readSamples(store)));
   } else if (command === 'du-bao-moi') console.log(comparisonText(compare(report, values.tu)));
   else if (command === 'quy-doi') console.log(quotaReport(convert(await readSamples(store), report.timeline)));
-  else if (command === 'du-an') console.log(projectTable(report));
+  else if (command === 'du-an') console.log(provider === 'antigravity' ? antigravityProjectTable(report) : projectTable(report));
   else if (command === 'mo-hinh') console.log(modelTable(report));
   else {
     const wanted = name!.toLowerCase();
@@ -161,7 +182,13 @@ async function main(): Promise<number> {
       for (const p of matches.length ? matches : report.projects) console.error(`  ${p.key}`);
       return 1;
     }
-    console.log(commandTable(report, matches[0]!, limit));
+    const target = matches[0]!;
+    if (provider === 'antigravity') {
+      const singleReport = { ...report, projects: [target], totals: target.totals };
+      console.log([commandTable(report, target, limit), '', ...burnRateLines(singleReport)].join('\n'));
+    } else {
+      console.log(commandTable(report, target, limit));
+    }
   }
   return 0;
 }

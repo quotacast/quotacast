@@ -22,7 +22,7 @@ Requires Node.js 22.18 or newer. Works from source, no build step, no runtime de
 As a Claude Code plugin (hooks and the `/tf` command are installed for you, you do not edit `settings.json`):
 
 ```
-claude plugin marketplace add <path-or-repo-of-this-project>
+claude plugin marketplace add quotacast/quotacast
 claude plugin install quotacast@quotacast
 ```
 

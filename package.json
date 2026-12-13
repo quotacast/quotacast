@@ -4,6 +4,7 @@
   "private": true,
   "description": "Du bao va kiem soat chi tieu token AI",
   "license": "Apache-2.0",
+  "repository": "https://github.com/quotacast/quotacast",
   "type": "module",
   "engines": {
     "node": ">=22.18"

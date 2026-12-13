@@ -22,7 +22,7 @@ Cần Node.js 22.18 trở lên. Chạy thẳng từ mã nguồn, không cần bu
 Cài dạng plugin Claude Code (hook và lệnh `/tf` được cài hộ, bạn không phải sửa `settings.json`):
 
 ```
-claude plugin marketplace add <đường-dẫn-hoặc-repo-của-dự-án>
+claude plugin marketplace add quotacast/quotacast
 claude plugin install quotacast@quotacast
 ```
 

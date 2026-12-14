@@ -4,6 +4,9 @@
 /** Biến môi trường gắn thẻ phiên chạy bài test (`QUOTACAST_BENCH=1` hoặc `true`). */
 export const BENCH_ENV = 'QUOTACAST_BENCH';
 
+/** Tên file đánh dấu tùy chọn đặt trong thư mục hội thoại Antigravity để tách riêng phiên bench. */
+export const BENCH_MARKER_FILE = '.quotacast-bench';
+
 // Khớp các thư mục/phiên dành riêng cho bài test chuẩn (tf-bench, bench, bench-1A, bench-2T, plugin-test...).
 // KHÔNG khớp dự án thật hay nhãn `topic=bench` khi đang phát triển công cụ.
 const BENCH_NAME = /(?:^|[-_\\/])(?:tf-bench|bench(?:-[0-9a-z]+)?|plugin-test)$/i;

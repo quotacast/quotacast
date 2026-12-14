@@ -70,7 +70,7 @@ const NOTE_MAX = 300;
 const clip = (v: string) => v.replace(/\b(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{24,}/g, '***').slice(0, NOTE_MAX);
 
 /** Chỉ tách ở "\n": readline của Node còn tách ở U+2028/U+2029 nằm trong nội dung. */
-async function* lines(file: string): AsyncGenerator<string> {
+export async function* lines(file: string): AsyncGenerator<string> {
   let parts: string[] = [];
   for await (const chunk of createReadStream(file, { encoding: 'utf8' })) {
     const pieces = (chunk as string).split('\n');

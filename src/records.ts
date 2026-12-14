@@ -73,6 +73,8 @@ export interface CommandRecord {
   missingData: boolean;
   /** Bản ghi thuộc phiên bài test (bench); mặc định bị loại khỏi lịch sử học dự báo. */
   bench?: boolean;
+  /** Lệnh đang chạy dở (chưa có lượt trả lời chốt cuối cùng). */
+  active?: boolean;
 }
 
 export interface Digest {
@@ -155,6 +157,7 @@ function record(project: string, c: Command, around: Around): CommandRecord | nu
     unpriced: c.totals.unpricedTurns > 0,
     missingData: around.missingData,
     ...((c.bench || isBenchName(project) || isBenchName(c.sessionId)) && { bench: true }),
+    ...(c.active && { active: true }),
   };
 }
 

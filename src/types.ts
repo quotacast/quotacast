@@ -84,6 +84,8 @@ export interface Command {
   env?: ToolEnv;
   /** Đánh dấu lệnh thuộc phiên bài test (bench), mặc định không đưa vào lịch sử học dự báo. */
   bench?: boolean;
+  /** Lệnh đang chạy dở (chưa có lượt trả lời chốt cuối cùng). */
+  active?: boolean;
 }
 
 /** Một lần nén ngữ cảnh. */

@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runControl } from '../src/control.ts';
 import { handleHook } from '../src/hooks.ts';
 import {
@@ -143,6 +143,11 @@ test('setup-statusline (6): đường dẫn chứa khoảng trắng (Windows & P
   assert.equal(isQuotacastStatusLine({ type: 'command', command: 'node "C:\\dev\\quotacast\\src\\cli.ts" ghi-han-muc' }), true);
   assert.equal(isQuotacastStatusLine({ type: 'command', command: 'npx ccstatusline' }), false);
   assert.equal(isQuotacastStatusLine({ type: 'command', command: 'node "/opt/other/cli.ts" status' }), false);
+
+  // Đường dẫn CLI mặc định tự khớp đuôi theo bản nguồn (.ts) hoặc bản build dist (.js).
+  assert.ok(defaultCliPath().endsWith(`${path.sep}src${path.sep}cli.ts`));
+  const distUrl = pathToFileURL(path.resolve('dist', 'setup-statusline.js')).href;
+  assert.ok(defaultCliPath(distUrl).endsWith(`${path.sep}dist${path.sep}cli.js`));
 });
 
 test('remove-statusline (7) + nối /tf & CLI: chỉ xóa statusLine của quotacast, giữ nguyên của công cụ khác', async () => {

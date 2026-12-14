@@ -1,6 +1,24 @@
 # Changelog
 
-## 0.1.0 (not released yet)
+## [0.2.0] - 2026-12-15
+
+### Added
+- Local Antigravity CLI support (`--provider antigravity`: `log-quota`, `statusline`, `quota`, `bien-so`), reading local `transcript.jsonl` with **0 network calls** and isolated storage in `~/.token-forecast/han-muc-antigravity.jsonl`.
+- Standardized bilingual CLI `--help` and error messages (`en` default, `vi` via config).
+- `/tf setup-statusline` and `/tf remove-statusline` commands to manage Claude Code `statusLine` safely in `~/.claude/settings.json` (never overwrites other tools; resolves both `src/cli.ts` and compiled `dist/cli.js`).
+- Benchmark session/quota isolation (`--bench`, `--gom-bench`, `QUOTACAST_BENCH=1`) and shared 3-branch asymmetric interval widening.
+- Automated `docs:sync` check and expanded test coverage to **116 unit tests**.
+
+### Changed
+- Renamed legacy user-facing `[token-forecast]` display prefixes to `[quotacast]` while preserving `~/.token-forecast` and `TOKEN_FORECAST_DIR` for backwards compatibility.
+
+### Fixed
+- Handled expired Antigravity quota windows cleanly in `statusline` instead of reporting `all groups 0%`.
+
+### Verified
+- Antigravity blind evaluation (`Gemini Models`, after `8e7a61b`, 30/30 clean quota intervals with per-token-type weights): **95.5%** hit rate before running (22 `ok` commands, median width **11.0x**) and **80.0%** after step 3 (20 commands, median width **5.0x**).
+
+## [0.1.0] - 2026-12-14
 
 First prototype. Everything runs on your machine; nothing is sent over the network.
 

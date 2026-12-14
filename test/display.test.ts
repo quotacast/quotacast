@@ -146,12 +146,12 @@ test('"/tf ..." được xử lý trên máy và bị chặn, không gửi tới
   assert.equal(on.hookSpecificOutput!.suppressOriginalPrompt, true);
   assert.equal((await readConfig(store)).dung_hoi_toi, true);
   await tf('/tf dont-ask off');
-  assert.equal((await tf('/tf config big-command=0.01')).reason, '[token-forecast] Changed the big-command threshold to 0.01.');
+  assert.equal((await tf('/tf config big-command=0.01')).reason, '[quotacast] Changed the big-command threshold to 0.01.');
   await tf('/tf config big-command=0.4');
-  assert.equal((await tf('/tf config battery=off')).reason, '[token-forecast] Turned off the battery warning levels.');
-  assert.equal((await tf('/tf cau-hinh ngon_ngu=vi')).reason, '[token-forecast] Đã đổi ngôn ngữ thành tiếng Việt.');
-  assert.equal((await tf('/tf config big-command=0.4')).reason, '[token-forecast] Đã đổi ngưỡng lệnh lớn thành 0,4.');
-  assert.equal((await tf('/tf cau-hinh ngon_ngu=en')).reason, '[token-forecast] Changed the language to English.');
+  assert.equal((await tf('/tf config battery=off')).reason, '[quotacast] Turned off the battery warning levels.');
+  assert.equal((await tf('/tf cau-hinh ngon_ngu=vi')).reason, '[quotacast] Đã đổi ngôn ngữ thành tiếng Việt.');
+  assert.equal((await tf('/tf config big-command=0.4')).reason, '[quotacast] Đã đổi ngưỡng lệnh lớn thành 0,4.');
+  assert.equal((await tf('/tf cau-hinh ngon_ngu=en')).reason, '[quotacast] Changed the language to English.');
   assert.match((await tf('/tf config')).reason!, /cau-hinh\.json\n[\s\S]*big-command\s+= 0\.4/, 'xem cả bảng');
   const config = await readConfig(store);
   assert.deepEqual([config.dung_hoi_toi, config.nguong_lenh_lon, config.muc_pin, config.ngon_ngu], [false, 0.4, [], 'en']);

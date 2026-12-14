@@ -14,7 +14,7 @@ export const MIN_GROUP = 20;
 export const MIN_ALL = 30;
 /** Dưới chừng này lệnh thì không đưa ra khoảng, chỉ có mức tối thiểu. */
 export const MIN_ANY = 5;
-const WIDE = { lo: 0.25, hi: 6 };
+export const WIDE = { lo: 0.25, hi: 6 };
 /** Hiệu chỉnh khoảng theo độ lệch các lệnh gần đây (docs/accuracy-log.md, 2026-12-06). Chốt trước khi chạy. */
 export const CALIBRATION = { recent: 30, target: 0.8, cap: 4, minRatios: 10 };
 /** Tắt để so sánh trước/sau (chỉ dùng khi đo). */
@@ -285,7 +285,15 @@ export function forecast(past: CommandRecord[], start: Start, type?: WorkType, m
  * Cập nhật trong lúc chạy (từ bước 2): dùng Δ và o thật của lệnh này, phần đã tiêu là số thật,
  * số bước còn lại lấy từ các lệnh trước cũng đã đi quá bước hiện tại.
  */
-export function running(past: CommandRecord[], before: Forecast | null, steps: Step[], agentUSD: number, type?: WorkType, minGroup = MIN_GROUP): Forecast | null {
+export function running(
+  past: CommandRecord[],
+  before: Forecast | null,
+  steps: Step[],
+  agentUSD: number,
+  type?: WorkType,
+  minGroup = MIN_GROUP,
+  options?: { tokenOnly?: boolean },
+): Forecast | null {
   const k = steps.length;
   if (k < 2) return null;
   const first = steps[0]!, last = steps[k - 1]!;
@@ -293,9 +301,17 @@ export function running(past: CommandRecord[], before: Forecast | null, steps: S
   const o = steps.reduce((a, s) => a + s.output, 0) / k;
   const spentUSD = steps.reduce((a, s) => a + (s.usd ?? 0), 0) + agentUSD;
   const spentMix = emptyMix();
+  const tokenOnly = options?.tokenOnly === true;
   for (const s of steps) {
-    const m = mixOf(s.model, s.usage);
-    for (const key of Object.keys(spentMix) as (keyof Mix)[]) spentMix[key] += m[key];
+    if (tokenOnly) {
+      spentMix.read += s.usage.read;
+      spentMix.write += s.usage.write5m + s.usage.write1h;
+      spentMix.input += s.usage.input;
+      spentMix.output += s.usage.output;
+    } else {
+      const m = mixOf(s.model, s.usage);
+      for (const key of Object.keys(spentMix) as (keyof Mix)[]) spentMix[key] += m[key];
+    }
   }
   const group = groupOf(past, type, minGroup);
   let further = group.list.filter((p) => p.n >= k);
@@ -306,7 +322,12 @@ export function running(past: CommandRecord[], before: Forecast | null, steps: S
   const ttlMs = last.usage.write1h === 0 && last.usage.write5m > 0 ? 5 * 60 * 1000 : 3_600_000;
   const total = (n: number): Estimate | null => {
     const more = Math.max(0, n - k);
-    const rest = estimate(last.model, ttlMs, last.context * more + (delta * more * (more - 1)) / 2, delta * more, o * more);
+    const restRead = last.context * more + (delta * more * (more - 1)) / 2;
+    const restNew = delta * more;
+    const restOut = o * more;
+    const rest = tokenOnly
+      ? { usd: 0, mix: { read: restRead, write: 0, input: restNew, output: restOut } }
+      : estimate(last.model, ttlMs, restRead, restNew, restOut);
     if (!rest) return null;
     const mix = emptyMix();
     for (const key of Object.keys(mix) as (keyof Mix)[]) mix[key] = spentMix[key] + rest.mix[key];

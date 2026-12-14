@@ -1,4 +1,4 @@
-// Kho của token-forecast trên máy (mặc định ~/.token-forecast). Chỉ chứa mã và con số.
+// Kho của quotacast trên máy (mặc định ~/.token-forecast). Chỉ chứa mã và con số.
 // Lịch sử của Claude Code chỉ được đọc.
 import { isBenchRecord } from './bench.ts';
 import { readConfig } from './config.ts';
@@ -10,7 +10,7 @@ import { readHistory } from './history.ts';
 import { readSamples, type Sample } from './limits.ts';
 import { commandQuotas, intervals, learnConversion, type CommandQuota, type Conversion, type Interval } from './percent.ts';
 import { digests, type CommandRecord, type Digest } from './records.ts';
-import type { CacheMiss, Compaction, Reconcile, TimelineTurn } from './types.ts';
+import type { CacheMiss, Compaction, Reconcile, Report, TimelineTurn } from './types.ts';
 
 const sessionDir = (store: string) => path.join(store, 'phien');
 const safe = (name: string) => name.replace(/[^\p{L}\p{N}_-]/gu, '_').slice(0, 100);
@@ -48,11 +48,16 @@ export async function scrubStore(store: string) {
   await save(store, await readDigests(store));
 }
 
-/** Đọc toàn bộ lịch sử và ghi lại bản tóm tắt mọi phiên. */
-export async function learnAll(projectsDir: string, store: string): Promise<Digest[]> {
-  const list = digests(await readHistory(projectsDir));
+/** Ghi bản tóm tắt mọi phiên từ một báo cáo lịch sử bất kỳ (Claude Code hoặc Antigravity). */
+export async function learnReport(report: Report, store: string): Promise<Digest[]> {
+  const list = digests(report);
   await save(store, list);
   return list;
+}
+
+/** Đọc toàn bộ lịch sử và ghi lại bản tóm tắt mọi phiên. */
+export async function learnAll(projectsDir: string, store: string): Promise<Digest[]> {
+  return learnReport(await readHistory(projectsDir), store);
 }
 
 /** Chỉ đọc lại một phiên (file .jsonl của nó) và cập nhật bản tóm tắt. */

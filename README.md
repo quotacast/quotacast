@@ -2,7 +2,7 @@
 
 > **100% local. Zero network code.** Everything runs on your machine — prompts, code, and outputs are never stored or sent anywhere. There are **0 lines of network code in `src/`**, verified automatically by [test/labels.test.ts](test/labels.test.ts#L213-L218) on every `npm test` run.
 
-Know roughly how much of your Claude Code 5-hour limit a command will use **before** it runs, and keep control while the agent works. Early prototype (**v0.1**) — forecasts are wide ranges, not exact prices ([accuracy numbers](#accuracy-real-numbers-including-the-bad-ones)). · [Tiếng Việt](README.vi.md)
+Know roughly how much of your Claude Code 5-hour limit a command will use **before** it runs, and keep control while the agent works. Early prototype (**v0.2**) — forecasts are wide ranges, not exact prices ([accuracy numbers](#accuracy-real-numbers-including-the-bad-ones)). · [Tiếng Việt](README.vi.md)
 
 ## Quick Install (< 1 minute)
 
@@ -35,6 +35,8 @@ claude plugin marketplace remove quotacast
 ```
 
 > End-to-end install from GitHub (`marketplace add`, `install`, `setup-statusline`, `remove-statusline`) has been verified on Windows. macOS and Linux path handling is covered by unit tests, but **not yet verified on a real macOS or Linux machine.**
+>
+> Using Antigravity CLI? See [Antigravity (`--provider antigravity`)](#antigravity---provider-antigravity).
 
 ## What it does
 
@@ -56,8 +58,8 @@ Everything stays in `~/.token-forecast` on your machine.
 | Session names, recap lines, the short description an agent writes in a label | Your code and tool outputs |
 | Limit samples (% used and when) | Credentials, API keys (never read) |
 
-- **Claude Code's history files are read-only.** The tool never edits, moves or deletes them.
-- **Nothing is sent over the network.** v0.1 contains no network code at all. There is a `telemetry` setting (default on) and `/tf telemetry show` previews exactly what *would* be sent later: only rounded numbers and codes from an allow-list ([src/privacy.ts](src/privacy.ts)). Turn it off with `/tf config telemetry=off`. Before any real sending is enabled, the legal side will be checked and this README updated.
+- **Local history files are read-only.** The tool never edits, moves or deletes Claude Code logs or Antigravity `transcript.jsonl` files.
+- **Nothing is sent over the network.** quotacast contains no network code at all. There is a `telemetry` setting (default on) and `/tf telemetry show` previews exactly what *would* be sent later: only rounded numbers and codes from an allow-list ([src/privacy.ts](src/privacy.ts)). Turn it off with `/tf config telemetry=off`. Before any real sending is enabled, the legal side will be checked and this README updated.
 - Do not want free text kept on disk? `/tf config save-text=off` stops saving session names, recaps and label descriptions, and removes what was saved.
 
 ## Commands
@@ -78,9 +80,34 @@ Type in Claude Code (the line must stand alone), or run `node src/cli.ts <comman
 | `/tf labels` | How well the `[tf]` labels are being written |
 | `/tf telemetry show` | Preview of what could be sent (nothing is sent now) |
 
+## Antigravity (`--provider antigravity`)
+
+`quotacast` also supports local Antigravity history (`transcript.jsonl`, read-only) via CLI commands — 100% on your machine with **0 network calls** (`quotacast` never invokes `agy`; you pipe `agy usage --json` yourself).
+
+1. **Record a quota sample** (pipe `agy usage --json` into `stdin`):
+
+```bash
+agy usage --json | node src/cli.ts log-quota --provider antigravity
+```
+
+2. **Check the 1-line status & next-task forecast:**
+
+```bash
+node src/cli.ts statusline --provider antigravity
+```
+
+3. **View detailed quota by model group** (`Gemini Models`, `Claude and GPT models`):
+
+```bash
+node src/cli.ts quota --provider antigravity
+```
+
+- **Isolated local storage:** Antigravity samples are stored separately in `~/.token-forecast/han-muc-antigravity.jsonl`, kept separate from Claude Code (`han-muc.jsonl`), so the two providers never mix.
+- **About `(rough)` and `(little data)`:** Until 30 clean quota intervals are recorded, `quotacast` marks the status line with `(rough)` (using a simple `%` per million tokens rate); once 30 clean intervals accumulate, it automatically switches to learning separate weights for each of the 4 token types. Similarly, `(little data)` is shown until 30 real commands are available.
+
 ## About the lines Claude Code prints
 
-When quotacast talks to you, Claude Code adds an English lead-in line that the tool cannot change. **This is the tool reporting, not an error.** The tool's own text always starts with `[token-forecast]` or `[tf]`.
+When quotacast talks to you, Claude Code adds an English lead-in line that the tool cannot change. **This is the tool reporting, not an error.** The tool's own text always starts with `[quotacast]` or `[tf]`.
 
 | You see | It means | What to do |
 |---|---|---|
@@ -104,6 +131,16 @@ One user (the author), one machine. Small samples. Full logs: [docs/accuracy-log
 | New commands, after the 3rd step of the run | 19 | 89.5% | 4.7x |
 | Forecasts the tool really showed at send time | 11 | 54.5% | 8.6x |
 
+**Antigravity (`Gemini Models`, blind evaluation after `8e7a61b`, 2026-12-15):** **30/30** clean quota intervals collected (automatically switched from rough conversion to separate weights for each of the 4 token types), with the core forecast formula kept unchanged.
+
+| Test (Antigravity — `Gemini Models`) | Commands | Hit | Typical width (upper / lower) |
+|---|---|---|---|
+| Before running (`ok` commands; 0.0% below, 4.5% above) | 22 | **95.5%** | 11.0x |
+| Before running (commands with ≥ 3 steps) | 20 | **95.0%** | 9.1x |
+| After the 3rd step of the run (5.0% below, 15.0% above) | 20 | **80.0%** | 5.0x |
+
+Bloat warnings triggered on **0 / 22** commands during this evaluation.
+
 What is not good yet:
 
 - **At send time the hit rate is below the 80% target** (about 67%). Every miss was a cost *higher* than the upper end. A planned fix (widening from recent errors) was tried and **did not meet its pre-set bar** (75%). The next idea is written in the log.
@@ -120,7 +157,7 @@ A benchmark with the tool installed (10 fixed tasks, run non-interactively) pass
 ## Known limits
 
 - Built and measured on one person's usage of Claude Code on a Pro plan. Other plans, models and habits may differ a lot.
-- Claude Code only. Subagent work is not forecast separately.
+- Supports Claude Code (default) and Antigravity CLI (`--provider antigravity`, CLI-only for now without a dedicated IDE plugin UI). Subagent work is not forecast separately.
 - Dollar figures are the public API price, **not** what your plan charges. Your plan's real limit is only seen as whole-number percents.
 - The % of limit is read from the status line data, so it needs the status line set up. In `claude -p` (non-interactive) mode there is no status line and so no new % samples.
 - End-to-end plugin install from GitHub (`marketplace add`, `install`, `setup-statusline`, `remove-statusline`) has been verified on Windows; macOS and Linux path handling is unit-tested but not yet run on a real macOS/Linux machine.

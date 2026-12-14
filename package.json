@@ -1,8 +1,9 @@
 {
   "name": "quotacast",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Du bao va kiem soat chi tieu token AI",
+  "description": "Forecast and control AI token spend for Claude Code and Antigravity CLI. Runs 100% locally with zero network code.",
+  "keywords": ["tokens", "usage", "forecast", "budget", "claude-code", "antigravity"],
   "license": "Apache-2.0",
   "repository": "https://github.com/quotacast/quotacast",
   "type": "module",
@@ -18,6 +19,7 @@
   "scripts": {
     "bang": "node src/cli.ts",
     "test": "node --test \"test/**/*.test.ts\"",
+    "docs:sync": "node scripts/sync-docs.ts",
     "typecheck": "tsc --noEmit",
     "build": "tsc -p tsconfig.build.json"
   },

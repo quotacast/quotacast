@@ -10,12 +10,15 @@ import { agStoreFile, type AgQuotaSample } from '../src/antigravity-quota.ts';
 import {
   agIntervals,
   agStatusLineFull,
+  agWalkForward,
   forecastAgNext,
+  forecastAgRunning,
   learnAgConversion,
   modelGroupName,
 } from '../src/antigravity-status.ts';
 import { DEFAULTS } from '../src/config.ts';
 import { tuning } from '../src/forecast.ts';
+import { digests } from '../src/records.ts';
 
 const cli = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
 const BASE = Date.parse('2026-12-13T17:00:00Z');
@@ -47,7 +50,7 @@ interface MockCommand {
   min: number;
   model: string;
   content?: string;
-  steps: { inTok: number; readTok: number; outTok: number }[];
+  steps: { inTok: number; readTok: number; outTok: number; toolCalls?: number }[];
 }
 
 async function makeMockBrain(
@@ -86,6 +89,7 @@ async function makeMockBrain(
           input_tokens: s.inTok,
           cache_read_tokens: s.readTok,
           output_tokens: s.outTok,
+          ...(s.toolCalls ? { tool_calls: Array.from({ length: s.toolCalls }, (_, j) => ({ name: `tool_${j}` })) } : {}),
         }));
       });
     }
@@ -438,5 +442,127 @@ test('agy status: 30 khoảng sạch chuyển sang nonNegativeFit (weights) và 
   } finally {
     await rm(store, { recursive: true, force: true });
     await rm(brain, { recursive: true, force: true });
+  }
+});
+
+test('agy Nhịp 2: nhận diện lệnh đang chạy, cập nhật dự báo sau bước 2–3, bật isBloated và hiển thị đủ en / vi', async () => {
+  const cmds: MockCommand[] = [];
+  // 32 lệnh lịch sử hoàn chỉnh (N = 2..4 bước, mỗi bước nhỏ ~10k–25k token).
+  for (let i = 0; i < 32; i++) {
+    const n = 2 + (i % 3);
+    cmds.push({
+      conv: `conv-hist-${i}`,
+      min: i * 2,
+      model: 'gemini-4-neon-high',
+      content: 'please check this small file',
+      steps: Array.from({ length: n }, (_, k) => ({
+        inTok: k === 0 ? 15_000 : 2_000,
+        readTok: k === 0 ? 0 : 15_000 + (k - 1) * 2_000,
+        outTok: 500,
+      })),
+    });
+  }
+  // 1 lệnh đang chạy dở ở hội thoại mục tiêu (3 bước đều có tool_calls, chưa có lượt chốt toolCalls = 0).
+  cmds.push({
+    conv: 'conv-live-normal',
+    min: 70,
+    model: 'gemini-4-neon-high',
+    content: 'please inspect the codebase carefully',
+    steps: [
+      { inTok: 15_000, readTok: 0, outTok: 500, toolCalls: 1 },
+      { inTok: 2_000, readTok: 15_000, outTok: 500, toolCalls: 1 },
+      { inTok: 2_000, readTok: 17_000, outTok: 500, toolCalls: 1 },
+    ],
+  });
+  // 1 lệnh đang chạy bị phình đột biến (ngữ cảnh nhảy lên ~3.000.000 token -> vượt cận trên ban đầu >= 3 điểm %).
+  cmds.push({
+    conv: 'conv-live-bloated',
+    min: 72,
+    model: 'gemini-4-neon-high',
+    content: 'please inspect the codebase carefully',
+    steps: [
+      { inTok: 15_000, readTok: 0, outTok: 500, toolCalls: 1 },
+      { inTok: 1_500_000, readTok: 15_000, outTok: 5_000, toolCalls: 1 },
+      { inTok: 1_500_000, readTok: 1_515_000, outTok: 5_000, toolCalls: 1 },
+    ],
+  });
+
+  const mock = await makeMockBrain(cmds);
+  try {
+    const report = await readAntigravityHistory(mock.root);
+    const allRecs = digests(report).flatMap((d) => d.records);
+    const liveNormal = allRecs.find((r) => r.session === 'conv-live-normal');
+    const liveBloated = allRecs.find((r) => r.session === 'conv-live-bloated');
+    const completedHist = allRecs.filter((r) => r.session.startsWith('conv-hist-'));
+
+    assert.equal(liveNormal?.active, true, 'lệnh còn tool_calls ở bước cuối phải được đánh dấu active');
+    assert.equal(liveBloated?.active, true);
+    assert.ok(completedHist.every((r) => !r.active), 'lệnh đã chốt không có tool_calls phải không active');
+
+    // Tạo 2 mốc hạn mức sạch phủ đúng 1 lệnh lịch sử (~47.500 token -> 0.095%, tức 2%/triệu token).
+    const samples = [
+      sampleAt(0, 10.0, 20.0),
+      sampleAt(65, 16.0, 22.0),
+    ];
+    const conv = learnAgConversion(agIntervals(samples, report.timeline, 'Gemini Models'));
+    assert.equal(conv.method, 'rough');
+
+    // 1. Trực tiếp kiểm tra forecastAgRunning sau bước 2 và bước 3 trên lệnh bình thường.
+    const before = forecastAgNext(report, 'Gemini Models', conv, new Date(atMin(70)), 20, { conversationId: 'conv-live-normal' });
+    assert.ok(before);
+    const runStep2 = forecastAgRunning(completedHist, before, liveNormal!.steps.slice(0, 2), conv, DEFAULTS, 20);
+    const runStep3 = forecastAgRunning(completedHist, before, liveNormal!.steps.slice(0, 3), conv, DEFAULTS, 20);
+    assert.ok(runStep2 && runStep3);
+    assert.equal(runStep2.step, 2);
+    assert.equal(runStep3.step, 3);
+    assert.equal(runStep3.bloated, false);
+    assert.ok(runStep3.lo >= runStep3.spent && runStep3.hi >= runStep3.lo);
+    assert.ok(runStep3.hi - runStep3.lo < runStep2.hi - runStep2.lo, 'sau bước 3 khoảng còn lại phải hẹp hơn bước 2');
+
+    // 2. Thanh trạng thái đang chạy (không phình): kiểm tra cả en (mặc định) và vi.
+    const statusEn = agStatusLineFull(samples, report, DEFAULTS, new Date(atMin(71)), { conversationId: 'conv-live-normal' });
+    assert.equal(statusEn.bloated, false);
+    assert.equal(statusEn.bloatMessage, undefined);
+    assert.match(statusEn.line, /^Gemini: 5h 16% \(resets \d\d:\d\d\) · week 22% · task ~.+% \(step 3, rough\)$/);
+
+    const statusVi = agStatusLineFull(samples, report, { ...DEFAULTS, ngon_ngu: 'vi' }, new Date(atMin(71)), { conversationId: 'conv-live-normal' });
+    assert.equal(statusVi.bloated, false);
+    assert.match(statusVi.line, /^Gemini: 5h 16% \(đặt lại \d\d:\d\d\) · tuần 22% · lệnh ~.+% \(bước 3, thô\)$/);
+
+    // 3. Lệnh phình đột biến: kích hoạt isBloated, đổi level -> warn/alert, hiện ⚠ growing / ⚠ phình và bloatMessage cả 2 ngôn ngữ.
+    const bloatedEn = agStatusLineFull(samples, report, DEFAULTS, new Date(atMin(73)), { conversationId: 'conv-live-bloated' });
+    assert.equal(bloatedEn.bloated, true);
+    assert.equal(bloatedEn.warn, true);
+    assert.ok(bloatedEn.level === 'warn' || bloatedEn.level === 'alert');
+    assert.match(bloatedEn.line, /task ~.+% \(step 3, rough\) ⚠ growing$/);
+    assert.match(bloatedEn.bloatMessage ?? '', /This task is larger than expected: .+ used, initial upper estimate .+\./);
+
+    const bloatedVi = agStatusLineFull(samples, report, { ...DEFAULTS, ngon_ngu: 'vi' }, new Date(atMin(73)), { conversationId: 'conv-live-bloated' });
+    assert.equal(bloatedVi.bloated, true);
+    assert.match(bloatedVi.line, /lệnh ~.+% \(bước 3, thô\) ⚠ phình$/);
+    assert.match(bloatedVi.bloatMessage ?? '', /Việc này đang lớn hơn dự tính: đã tiêu .+, cận trên lúc đầu là .+\./);
+
+    // 4. Kiểm tra agWalkForward + CLI bien-so --provider antigravity --tu.
+    const wf = agWalkForward(report, samples, { since: atMin(60) });
+    assert.equal(wf.phase1Ok.n, 2, 'chỉ tính lệnh hoàn chỉnh từ phút 60 (không tính lệnh active)');
+    assert.equal(wf.cleanIntervals, 1);
+
+    const store = await mkdtemp(path.join(tmpdir(), 'tf-ag-wf-'));
+    try {
+      await writeFile(agStoreFile(store), samples.map((s) => JSON.stringify(s)).join('\n') + '\n', 'utf8');
+      const out = execFileSync(
+        process.execPath,
+        [cli, 'bien-so', '--provider', 'antigravity', '--kho', store, '--dir', mock.root, '--tu', atMin(60)],
+        { encoding: 'utf8' },
+      );
+      assert.match(out, /Antigravity \(Gemini Models\)/);
+      assert.match(out, /Nhịp 1 — Trước khi chạy \(chỉ ok\)/);
+      assert.match(out, /Nhịp 2 — Sau bước 3/);
+      assert.match(out, /Tiến độ chấm mù: 2\/20 lệnh ok, 1\/30 khoảng sạch/);
+    } finally {
+      await rm(store, { recursive: true, force: true });
+    }
+  } finally {
+    await mock.cleanup();
   }
 });

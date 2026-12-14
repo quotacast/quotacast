@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { agQuotaReport, parseAgUsage, readAgSamples, saveAgSample, type AgQuotaSample } from './antigravity-quota.ts';
-import { agStatusLineFull, type AgStatusOptions } from './antigravity-status.ts';
+import { agStatusLineFull, agWalkForward, agWalkForwardText, type AgStatusOptions } from './antigravity-status.ts';
 import { defaultAntigravityDir, readAntigravityHistory } from './antigravity.ts';
 import { antigravityProjectTable, burnRateLines } from './burn.ts';
 import { readConfig } from './config.ts';
@@ -203,6 +203,27 @@ async function main(): Promise<number> {
 
   if (command === 'bien-so') {
     if (values['khong-hieu-chinh']) tuning.calibrate = false;
+    if (provider === 'antigravity') {
+      const dir = values.dir ?? defaultAntigravityDir();
+      const [config, samples, report] = await Promise.all([
+        readConfig(store),
+        readAgSamples(store),
+        readAntigravityHistory(dir),
+      ]);
+      if (report.projects.length === 0) {
+        console.error(`Không tìm thấy lịch sử trong: ${dir}`);
+        return 1;
+      }
+      const res = agWalkForward(report, samples, {
+        ...(values.tu && { since: values.tu }),
+        ...(values.den && { until: values.den }),
+        minGroup: config.nhom_toi_thieu,
+        includeBench,
+        config,
+      });
+      console.log(agWalkForwardText(res));
+      return 0;
+    }
     console.log(experimentText(await loadDataset(store), await readMarks(store), values.tu ?? NEW_SINCE, values.den, includeBench));
     return 0;
   }

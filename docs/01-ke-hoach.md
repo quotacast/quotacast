@@ -41,7 +41,7 @@ AI thông minh hơn giúp giảm lỗi cú pháp lặp lại, nhưng không làm
 
 ### 3 trụ cốt lõi và thứ tự ưu tiên
 
-1. **Dự báo trước & hãm phanh (Ưu tiên tuyệt đối):** Kéo độ trúng dự báo lệnh mới đạt `75–80%+`, tách dữ liệu bài test khỏi lịch sử thật (đã xong), giữ nhịp cập nhật khi đang chạy đạt `85%+`. Đã nâng cấp `widening` bất đối xứng `{ lo, hi }` dùng chung cho cả hai nền tảng (loại `RECENT_WINDOW = 100` do làm nhiễu phân vị trên Claude Code); **mốc chấm điểm thật sẽ đo mù trên `≥ 20` lệnh làm việc thật mới phát sinh sau commit này** (không lấy sanity check trên 18 lệnh đã thấy để kết luận đạt mục tiêu). Không làm thêm tiện ích hiển thị râu ria khi số dự báo chưa đủ tin cậy.
+1. **Dự báo trước & hãm phanh (Ưu tiên tuyệt đối):** Kéo độ trúng dự báo lệnh mới đạt `75–80%+`, tách dữ liệu bài test khỏi lịch sử thật (đã xong), giữ nhịp cập nhật khi đang chạy đạt `85%+`. Đã nâng cấp `widening` bất đối xứng `{ lo, hi }` dùng chung cho cả hai nền tảng (loại `RECENT_WINDOW = 100` do làm nhiễu phân vị trên Claude Code); **mốc cắt chấm mù Nhịp 1 được khóa cố định tại commit `8e7a61b` (`2026-12-13T21:33:16Z` / `2026-12-14T04:33:16+07:00`)** — chỉ kết luận sau khi gom đủ `≥ 20` lệnh làm việc thật mới phát sinh sau mốc này (không lấy 18 lệnh đã thấy để kết luận đạt mục tiêu). Không làm thêm tiện ích hiển thị râu ria khi số dự báo chưa đủ tin cậy.
 2. **Trung lập đa hãng (Giữ nguyên 2 hãng hiện có):** Vận hành chung một lõi dự báo chuẩn hóa trên **Claude Code** và **Antigravity**. Chưa mở rộng sang Cursor hay Codex ở giai đoạn này để tránh phân tán công sức bảo trì định dạng log.
 3. **Khóa chi phí theo đầu việc & phanh chính sách B2B (Làm nền trước, triển khai sâu sau):** Bắt tác vụ phình vượt dự toán (`isBloated`) ở bản cá nhân; chỉ xây lớp kiểm soát đội nhóm khi Trụ 1 đạt độ trúng ổn định.
 
@@ -63,7 +63,7 @@ AI thông minh hơn giúp giảm lỗi cú pháp lặp lại, nhưng không làm
 | Quy đổi token → `%` hạn mức | **Đã xong** (`src/percent.ts`, `%` số nguyên) | **Đã xong** (`src/antigravity-status.ts`, `remaining_fraction` số thực) |
 | Dự báo khoảng trước khi chạy (`C₀`, `lang`, `widening`) | **Đã xong** (`src/forecast.ts`, `src/hooks.ts`) | **Đã xong** (`src/antigravity-status.ts`, `statusline`) |
 | Thanh trạng thái 1 dòng & cảnh báo `⚠` | **Đã xong** (tích hợp trực tiếp statusLine) | **Đang thử nghiệm** (CLI `statusline` xong; hook UI chờ vá `user_markdown`) |
-| Cập nhật trong lúc chạy (`running`) & báo phình | **Đã xong** (`src/statusline.ts`, `PostToolBatch`) | **Chưa làm** |
+| Cập nhật trong lúc chạy (`running`) & báo phình | **Đã xong** (`src/statusline.ts`, `PostToolBatch`) | **Đã xong phần lõi** (`running()` + `isBloated` dùng chung trong `src/antigravity-status.ts`, `transcript.jsonl` flush từng bước; UI thời gian thực chờ thanh trạng thái/vá `user_markdown`) |
 | Chặn lệnh vượt phần còn lại & lệnh `/tf` cục bộ | **Đã xong** (`src/hooks.ts`, `src/control.ts`) | **Chưa làm** |
 | Tách dữ liệu bài test (`bench`) khỏi lịch sử thật | **Đã xong** (`src/bench.ts`, `--bench`, `QUOTACAST_BENCH=1`) | **Đã xong** (`src/bench.ts`, `.quotacast-bench`, `--bench`) |
 | Đóng gói plugin cài 1 lệnh | **Đang thử nghiệm** (đã kiểm `--plugin-dir`, chưa test macOS/Linux) | **Chưa làm** |
@@ -76,7 +76,12 @@ Mọi con số dưới đây là số đo thật trên **1 người dùng, 1 má
 - **Lệnh mới Claude Code (từ 2026-12-04):**
   - *Trước khi tách bài test (32 lệnh gồm `bench-1A/2A`, `tf-bench`, `plugin-test`):* trúng **59,4%** (mốc 28 lệnh trước đó là **67,9%**, được nâng giả bởi 10/10 lệnh trúng của `bench-1A`).
   - *Sau khi tách sạch bài test (chỉ còn **18 lệnh làm việc thật**):* trúng **50,0% (9/18)** trước khi chạy (0% dưới, 50,0% vượt cận trên, rộng trung vị **9,3×**); sau bước 3 đạt **70,0%** (10 lệnh, rộng trung vị **5,1×**). **Chưa đạt mục tiêu `75–80%`** và mẫu thật còn dưới ngưỡng tối thiểu 20 lệnh.
-- **Mốc ban đầu Antigravity (walk-forward, 37 lệnh trên máy cá nhân, 14 khoảng sạch):** trúng chung **81,1%** (30/37, dưới 6, vượt 1, rộng trung vị **24,0×**). Tách riêng giai đoạn đủ mẫu (`≥ 30` lệnh, `n = 12`): trúng **75,0%**, rộng trung vị **15,7×** (cần thêm mẫu để kéo độ rộng về `≤ 12×`).
+- **Antigravity (walk-forward dữ liệu thật, loại sạch bench — 46 lệnh hoàn chỉnh, 19/30 khoảng sạch):**
+  - *Nhịp 1 (trước khi chạy):* toàn tập trúng **78,3%** (46 lệnh, dưới 13,0%, vượt 8,7%, rộng trung vị **24,0×**); riêng giai đoạn đủ mẫu `ok` (`n = 17`): trúng **76,5%** (dưới 17,6%, vượt 5,9%, rộng trung vị **15,4×**).
+  - *So sánh Nhịp 1 vs Nhịp 2 (sau bước 3, dùng trực tiếp `running()` từ `src/forecast.ts`):* trên tập `≥ 3` bước (`n = 34`), Nhịp 1 trúng **85,3%** (rộng **24,0×**) → Nhịp 2 trúng **58,8%** (dưới 20,6%, vượt 20,6%, rộng **3,3×**); riêng tập `ok` (`n = 12`), Nhịp 1 trúng **83,3%** (rộng **15,8×**) → Nhịp 2 trúng **41,7%** (dưới 33,3%, vượt 25,0%, rộng **3,6×**). Cảnh báo phình `isBloated` kích hoạt ở **1/46** lệnh.
+- **Mốc cắt chấm mù Nhịp 1 — commit `8e7a61b` (`2026-12-13T21:33:16Z` / `2026-12-14T04:33:16+07:00`):**
+  - *Tiến độ hiện tại (chỉ tính dữ liệu thật, không bench):* Claude Code **`0 / 20`** lệnh mới; Antigravity **`2 / 20`** lệnh mới ở trạng thái `ok` và **`19 / 30`** khoảng sạch hạn mức (mốc tự bật `nonNegativeFit`).
+  - *Lệnh chạy lại bảng chấm mù khi đủ mẫu:* `node src/cli.ts bien-so --tu 2026-12-13T21:33:16Z` (Claude Code; thêm `--provider antigravity` cho Antigravity).
 - **Chi phí tự tiêu thụ của công cụ:** đo thật **0,13% – 0,30%** chi phí dự án (đạt mục tiêu **< 1%**).
 - **Bài test chuẩn (`bench-log.md`):** 10/10 điểm ở cả phiên có và không có công cụ; mỗi cấu hình mới chạy 1 lần nên **chưa đủ để chứng minh tiết kiệm chi phí**.
 
@@ -90,9 +95,9 @@ Mọi con số dưới đây là số đo thật trên **1 người dùng, 1 má
 
 - **Sprint 1 (`v0.1.0`, nhánh `main` — đã xong):** đo hạn mức thật Claude Code, dự báo khoảng trước và trong khi chạy, cảnh báo lệnh lớn/pin yếu, chi phí công cụ `< 1%`, đóng gói plugin, 79 unit test.
 - **Sprint 2 (`v0.2`, nhánh hiện tại — đang làm):**
-  - *Đã xong:* hỗ trợ đầy đủ `--provider antigravity` (đọc `transcript.jsonl`, burn rate, nhận hạn mức số thực từ `agy usage --json` qua `stdin`, quy đổi token → `%`, đồng bộ `C₀ / lang / widening` và thanh trạng thái 1 dòng), cơ chế tài liệu tự đồng bộ, tách dữ liệu bài test (`bench`) khỏi lịch sử học dự báo cho cả hai nền tảng, và nâng cấp `widening` bất đối xứng `{ lo, hi }` dùng chung.
-  - *Ưu tiên tiếp theo (Trụ 1):* thu gom và **đo mù trên `≥ 20` lệnh làm việc thật mới phát sinh sau commit này** để kiểm chứng mục tiêu **`75–80%+`** (không đánh giá kết luận trên 18 lệnh đã thấy); kiểm chứng biến kiểu tương tác & nhóm cha; dự báo theo mẫu kế hoạch; sau khi đạt mốc thì đưa lên GitHub cho 5–10 dev thử nghiệm thực tế.
-- **Dài hạn:** cập nhật `running`/báo phình cho Antigravity, triển khai Policy Guardrails & Dashboard Avoidable Waste cho B2B (chỉ sau khi Trụ 1 đạt ổn định `75–80%+`), và kích hoạt telemetry opt-in sau rà soát pháp lý.
+  - *Đã xong:* hỗ trợ đầy đủ `--provider antigravity` (đọc `transcript.jsonl`, burn rate, nhận hạn mức số thực từ `agy usage --json` qua `stdin`, quy đổi token → `%`, đồng bộ `C₀ / lang / widening`, thanh trạng thái 1 dòng, và phần lõi Nhịp 2 `running()` + `isBloated` dùng chung với Claude Code), đồng bộ mặc định tiếng Anh (`en`) từ `main`, cơ chế tài liệu tự đồng bộ, tách dữ liệu bài test (`bench`) khỏi lịch sử học dự báo cho cả hai nền tảng, nâng cấp `widening` bất đối xứng `{ lo, hi }` dùng chung, và khóa mốc chấm mù tại `8e7a61b` (`2026-12-13T21:33:16Z`).
+  - *Ưu tiên tiếp theo (Trụ 1):* thu gom và **đo mù trên `≥ 20` lệnh làm việc thật mới phát sinh sau mốc `8e7a61b`** để kiểm chứng mục tiêu **`75–80%+`** (không đánh giá kết luận trên 18 lệnh đã thấy); xem xét cải thiện độ trúng Nhịp 2 của Antigravity (khi dùng chung `running()` nguyên bản độ rộng rút xuống `3,3×` nhưng độ trúng còn `58,8%`); kiểm chứng biến kiểu tương tác & nhóm cha; sau khi đạt mốc thì đưa lên GitHub cho 5–10 dev thử nghiệm thực tế.
+- **Dài hạn:** gắn hiển thị Nhịp 2 thời gian thực cho Antigravity khi IDE hỗ trợ thanh trạng thái hoặc vá lỗi `user_markdown`, triển khai Policy Guardrails & Dashboard Avoidable Waste cho B2B (chỉ sau khi Trụ 1 đạt ổn định `75–80%+`), và kích hoạt telemetry opt-in sau rà soát pháp lý.
 
 ## 7. Cách bên thứ 3 tự kiểm chứng nhanh
 

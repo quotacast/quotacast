@@ -185,6 +185,7 @@ export async function readAntigravityHistory(rootDir = defaultAntigravityDir()):
         if (!r || typeof r !== 'object') { badLines++; continue; }
 
         if (r.type === 'USER_INPUT') {
+          if (current) delete current.active;
           cmdSeq++;
           const time = str(r.created_at);
           const stepPart = typeof r.step_index === 'number' && Number.isFinite(r.step_index) ? r.step_index : cmdSeq;
@@ -211,10 +212,23 @@ export async function readAntigravityHistory(rootDir = defaultAntigravityDir()):
           continue;
         }
 
-        if (r.source !== 'MODEL' || r.type !== 'PLANNER_RESPONSE') continue;
+        if (r.source !== 'MODEL' || r.type !== 'PLANNER_RESPONSE') {
+          if (current && r.status === 'RUNNING') current.active = true;
+          continue;
+        }
 
-        if (current && (r.status === 'CANCELLED' || r.status === 'INTERRUPTED')) {
-          current.interrupted = true;
+        const toolCalls = Array.isArray(r.tool_calls) ? r.tool_calls.length : 0;
+        if (current) {
+          if (r.status === 'CANCELLED' || r.status === 'INTERRUPTED') {
+            current.interrupted = true;
+            delete current.active;
+          } else if (r.status === 'ERROR' || r.status === 'FAILED') {
+            delete current.active;
+          } else if (r.status === 'RUNNING' || toolCalls > 0) {
+            current.active = true;
+          } else if (r.status === 'DONE') {
+            delete current.active;
+          }
         }
 
         const usage: Usage = {
@@ -229,7 +243,6 @@ export async function readAntigravityHistory(rootDir = defaultAntigravityDir()):
 
         const time = str(r.created_at);
         const model = str(r.model) || '(không rõ)';
-        const toolCalls = Array.isArray(r.tool_calls) ? r.tool_calls.length : 0;
         const stepId = typeof r.step_index === 'number' && Number.isFinite(r.step_index)
           ? String(r.step_index)
           : str(r.step_index);

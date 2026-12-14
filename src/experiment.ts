@@ -108,9 +108,10 @@ const times = (v: number) => (Number.isFinite(v) ? `${v.toFixed(1).replace('.', 
 export function experimentText(data: Dataset, marks: Mark[], since = NEW_SINCE, until = '9999', includeBench = false): string {
   const results = testVariables(data.records, data.compactions, since, until, MIN_GROUP, includeBench);
   const overall = overallNew(data.records, data.compactions, since, until, PROVEN, includeBench);
-  const live = liveScore(marks, data.records, includeBench);
+  const scopedMarks = marks.filter((m) => m.time >= since && m.time < until);
+  const live = liveScore(scopedMarks, data.records, includeBench);
   return [
-    `Lệnh mới: từ ${since.slice(0, 10)}. Chứng minh khi: ít nhất ${MIN_CHANGED} lệnh bị đổi dự báo, độ rộng trung vị còn ≤ ${NARROWER * 100}%, trúng không giảm.`,
+    `Lệnh mới: từ ${since}. Chứng minh khi: ít nhất ${MIN_CHANGED} lệnh bị đổi dự báo, độ rộng trung vị còn ≤ ${NARROWER * 100}%, trúng không giảm.`,
     table(['Biến', 'Chấm', 'Bị đổi', 'Trúng không→có', 'Rộng không→có', 'Kết luận'], results.map((r) => [
       r.variable, String(r.scored), String(r.changed),
       r.with ? `${pct(r.without!.hit)} → ${pct(r.with.hit)}` : '–',

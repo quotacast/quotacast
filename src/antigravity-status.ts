@@ -1,33 +1,38 @@
 // Quy đổi token → % hạn mức 5 giờ và thanh trạng thái 1 dòng cho Antigravity.
 // 100% cục bộ, không gọi mạng; tái sử dụng trực tiếp lõi forecast.ts, alerts.ts, statusline.ts,
 // variables.ts, signals.ts, percent.ts, backtest.ts, records.ts và messages.ts.
-import { bigCommand } from './alerts.ts';
+import { bigCommand, isBloated } from './alerts.ts';
 import { currentAgGroups, type AgQuotaSample } from './antigravity-quota.ts';
-import { quantile } from './backtest.ts';
+import { quantile, score, type Score } from './backtest.ts';
 import { isBenchRecord } from './bench.ts';
-import type { Config } from './config.ts';
+import { DEFAULTS, type Config } from './config.ts';
 import {
   groupOf,
   MIN_ALL,
   MIN_ANY,
+  running,
   startStats,
   tuning,
   typical,
   WIDE,
   widening,
+  type Forecast,
   type Widening,
 } from './forecast.ts';
-import { approx, percentSpan, toneOf, type Lang } from './messages.ts';
+import { table } from './format.ts';
+import { approx, percentSpan, percentText, text, toneOf, type Lang } from './messages.ts';
 import { emptyMix, KINDS, MIN_WEIGHTS, nonNegativeFit, type Mix } from './percent.ts';
 import { digests, type CommandRecord } from './records.ts';
 import { languageOf } from './signals.ts';
 import type { Level } from './statusline.ts';
-import type { Report, TimelineTurn } from './types.ts';
+import type { Report, Step, TimelineTurn } from './types.ts';
 import { PROVEN, queryNow, type Signal } from './variables.ts';
 
 const SLACK_MS = 30_000;
 const RESET_JITTER_SEC = 120;
 const MIN_RISE = 1e-6;
+const STALE_MS = 6 * 60 * 60 * 1000;
+const AT_STEP = 3;
 
 /** Ánh xạ tên mô hình trong transcript.jsonl sang tên nhóm hạn mức trong `agy usage --json`. */
 export function modelGroupName(model: string): string {
@@ -89,6 +94,21 @@ export interface AgForecast {
   conversion: AgConversion;
   /** Số lệnh trong nhóm dùng để dự báo. */
   commands: number;
+}
+
+export interface AgRunningForecast {
+  status: 'ok' | 'thin';
+  lo: number;
+  hi: number;
+  /** Phần đã tiêu thật của lệnh đang chạy (% hạn mức 5 giờ). */
+  spent: number;
+  /** Số bước đã chạy (`>= 2`). */
+  step: number;
+  /** Đang phình vượt cận trên ban đầu tối thiểu `config.phinh_diem` điểm %. */
+  bloated: boolean;
+  /** Dự báo ban đầu trước khi chạy (nếu có). */
+  before: AgForecast | null;
+  conversion: AgConversion;
 }
 
 const mixTokens = (m: Mix) => m.read + m.write + m.input + m.output;
@@ -253,28 +273,16 @@ function agErrorRatios(list: CommandRecord[], shared: number, conversion: AgConv
   return ratios;
 }
 
-/**
- * Dự báo khoảng % hạn mức 5 giờ của lệnh kế tiếp cho một nhóm mô hình Antigravity.
- * Đồng bộ hoàn toàn với `hooks.ts` + `forecast.ts`:
- * - Khi có `conversationId`: lấy `C₀` từ đúng hội thoại đó; hội thoại mới dùng `startStats` (không lấy của hội thoại khác).
- * - Khi không có `conversationId`: fallback lấy hội thoại mới nhất trong nhóm.
- * - Khi có `prompt`: rút `lang` qua `languageOf` → `queryNow` → `groupOf(..., PROVEN)`.
- * - Áp dụng `agErrorRatios` + `WIDE` + `widening(ratios)` đúng như `forecast.ts`.
- */
-export function forecastAgNext(
-  report: Report,
-  groupName: string,
+type InternalAgOptions = AgStatusOptions & { langOverride?: 'vi' | 'en' };
+
+function forecastAgFromPast(
+  past: CommandRecord[],
   conversion: AgConversion,
   now: Date,
   minGroup = 20,
-  options: AgStatusOptions = {},
+  options: InternalAgOptions = {},
 ): AgForecast | null {
-  if (conversion.method === 'none') return null;
-  const past = digests(report)
-    .flatMap((d) => d.records)
-    .filter((r) => modelGroupName(r.model) === groupName && !r.interrupted && (options.includeBench || !isBenchRecord(r)))
-    .sort((a, b) => a.start.localeCompare(b.start));
-  if (!past.length) return null;
+  if (conversion.method === 'none' || !past.length) return null;
 
   const stats = startStats(past);
   let own: CommandRecord[];
@@ -290,7 +298,7 @@ export function forecastAgNext(
   const cold = !last || !Number.isFinite(Date.parse(last.lastStep)) || now.getTime() - Date.parse(last.lastStep) > last.ttlMs;
   const shared = Math.min(stats.read, c0);
 
-  const lang = options.prompt ? languageOf(options.prompt) : undefined;
+  const lang = options.prompt ? languageOf(options.prompt) : options.langOverride;
   const query = queryNow(own, now.toISOString(), {
     ...(lang && { lang }),
     ...(options.quotaUsed !== undefined && { quota: options.quotaUsed }),
@@ -331,6 +339,75 @@ export function forecastAgNext(
   };
 }
 
+/**
+ * Dự báo khoảng % hạn mức 5 giờ của lệnh kế tiếp cho một nhóm mô hình Antigravity.
+ * Đồng bộ hoàn toàn với `hooks.ts` + `forecast.ts`:
+ * - Khi có `conversationId`: lấy `C₀` từ đúng hội thoại đó; hội thoại mới dùng `startStats` (không lấy của hội thoại khác).
+ * - Khi không có `conversationId`: fallback lấy hội thoại mới nhất trong nhóm.
+ * - Khi có `prompt`: rút `lang` qua `languageOf` → `queryNow` → `groupOf(..., PROVEN)`.
+ * - Áp dụng `agErrorRatios` + `WIDE` + `widening(ratios)` đúng như `forecast.ts`.
+ */
+export function forecastAgNext(
+  report: Report,
+  groupName: string,
+  conversion: AgConversion,
+  now: Date,
+  minGroup = 20,
+  options: AgStatusOptions = {},
+): AgForecast | null {
+  if (conversion.method === 'none') return null;
+  const past = digests(report)
+    .flatMap((d) => d.records)
+    .filter((r) => modelGroupName(r.model) === groupName && !r.interrupted && !r.active && (options.includeBench || !isBenchRecord(r)))
+    .sort((a, b) => a.start.localeCompare(b.start));
+  return forecastAgFromPast(past, conversion, now, minGroup, options);
+}
+
+/**
+ * Nhịp 2 cho Antigravity (từ bước 2): tái sử dụng trực tiếp lõi `running()` (`src/forecast.ts`)
+ * và ngưỡng báo phình `isBloated()` (`src/alerts.ts`) — không sao chép công thức riêng.
+ */
+export function forecastAgRunning(
+  past: CommandRecord[],
+  before: AgForecast | null,
+  steps: Step[],
+  conversion: AgConversion,
+  config: Config,
+  minGroup = 20,
+): AgRunningForecast | null {
+  if (conversion.method === 'none' || steps.length < 2) return null;
+  const beforeStub: Forecast | null = before
+    ? {
+      status: before.status,
+      min: { usd: before.min, mix: emptyMix() },
+      lo: { usd: before.lo, mix: emptyMix() },
+      hi: { usd: before.hi, mix: emptyMix() },
+      start: { c0: before.c0, shared: 0, cold: before.cold, newSession: false, model: steps[0]!.model, ttlMs: 3_600_000 },
+      group: { used: 'all', typeCount: 0, signals: before.signals, count: before.commands },
+      n: 0,
+    }
+    : null;
+  const run = running(past, beforeStub, steps, 0, undefined, minGroup, { tokenOnly: true });
+  if (!run?.lo || !run.hi) return null;
+  const spent = agToPercent(conversion, run.min.mix);
+  const lo = agToPercent(conversion, run.lo.mix);
+  const hi = agToPercent(conversion, run.hi.mix);
+  if (spent === null || lo === null || hi === null) return null;
+  const bloated = beforeStub
+    ? isBloated(config, { method: 'rough', points: conversion.points, perUSD: 1 }, beforeStub, { usd: spent, mix: emptyMix() })
+    : false;
+  return {
+    status: run.status === 'ok' ? 'ok' : 'thin',
+    lo: Math.max(spent, lo),
+    hi: Math.max(spent, lo, hi),
+    spent,
+    step: run.step ?? steps.length,
+    bloated,
+    before,
+    conversion,
+  };
+}
+
 function formatPct(v: number, lang: Lang): string {
   const clamped = Math.max(0, Math.min(100, v));
   let rounded: number;
@@ -355,9 +432,10 @@ function afterSpan(lang: Lang, left: number, lo: number, hi: number): string {
 }
 
 /** Dấu trung thực khớp `marksOf` của `src/statusline.ts`. */
-function agMarksOf(lang: Lang, fc: AgForecast): string {
+function agMarksOf(lang: Lang, fc: Pick<AgForecast, 'status' | 'conversion'>, step?: number): string {
   const vi = lang === 'vi';
   const marks = [
+    step && `${vi ? 'bước' : 'step'} ${step}`,
     fc.status !== 'ok' && (vi ? 'ít dữ liệu' : 'little data'),
     fc.conversion.method === 'rough' && (vi ? 'thô' : 'rough'),
   ].filter(Boolean).join(', ');
@@ -373,16 +451,19 @@ export interface AgStatusResult {
   line: string;
   level: Level;
   warn: boolean;
+  bloated: boolean;
+  bloatMessage?: string;
 }
 
 /**
  * Thanh trạng thái 1 dòng cho Antigravity, đồng bộ chuẩn `statusline.ts` + `alerts.ts`:
  * - Ẩn nhóm đang ở 0% (nếu tất cả đều 0% thì hiện 1 dòng gọn).
- * - Đủ dữ liệu quy đổi: `Gemini: [⚠ ]5h X% (đặt lại HH:MM) · tuần Y% · [⚠ ]lệnh tới ~a–b% · còn lại sau đó ~c–d%[ (ít dữ liệu, thô)]`
- * - Chưa đủ mốc: `Gemini: [⚠ ]5h X% (đặt lại HH:MM) · tuần Y% · (cần thêm mốc % để dự báo lệnh tới)`
+ * - Đang chờ (Nhịp 1): `Gemini: [⚠ ]5h X% (resets HH:MM) · week Y% · [⚠ ]next ~a–b% · left after ~c–d%[ (little data, rough)]`
+ * - Đang chạy từ bước 2 (Nhịp 2): `Gemini: [⚠ ]5h X% (resets HH:MM) · week Y% · [⚠ ]task ~a–b% (step k[, little data][, rough])[ ⚠ growing]`
+ * - Chưa đủ mốc: `Gemini: [⚠ ]5h X% (resets HH:MM) · week Y% · (need more % samples to forecast next task)`
  * - Ngưỡng khớp `config.ts` & `alerts.ts`: pin yếu `left <= 20%` (`warn`) / `left <= 10%` (`alert`);
- *   lệnh lớn nghiêm ngặt `hi > 0.25 * left` (`warn`) / `hi > left` (`alert`).
- * - Đặt `⚠` sát từng mục bị cảnh báo (`⚠ 5h ...`, `⚠ lệnh tới ...`).
+ *   lệnh lớn nghiêm ngặt `hi > 0.25 * left` (`warn`) / `hi > left` (`alert`); phình `spent - before.hi >= phinh_diem` (`warn`).
+ * - Đặt `⚠` sát từng mục bị cảnh báo (`⚠ 5h ...`, `⚠ next ...`, `⚠ task ...`, `⚠ growing`).
  */
 export function agStatusLineFull(
   samples: AgQuotaSample[],
@@ -401,6 +482,7 @@ export function agStatusLineFull(
         : `Antigravity: no quota data yet (pipe: ${PIPE_HINT})`,
       level: 'normal',
       warn: false,
+      bloated: false,
     };
   }
 
@@ -412,10 +494,14 @@ export function agStatusLineFull(
         : 'Antigravity: all groups 0% (5h & weekly 100% left)',
       level: 'normal',
       warn: false,
+      bloated: false,
     };
   }
 
   let overall: Level = 'normal';
+  let anyBloated = false;
+  const bloatMessages: string[] = [];
+  const allRecords = report ? digests(report).flatMap((d) => d.records) : [];
 
   const rendered = active.map((g) => {
     const label = shortGroupName(g.name);
@@ -435,8 +521,55 @@ export function agStatusLineFull(
     }
 
     const conversion = report ? learnAgConversion(agIntervals(samples, report.timeline, g.name)) : { method: 'none' as const, points: 0 };
+    const groupRecords = allRecords
+      .filter((r) => modelGroupName(r.model) === g.name && (options.includeBench || !isBenchRecord(r)))
+      .sort((a, b) => a.start.localeCompare(b.start));
+    const completed = groupRecords.filter((r) => !r.interrupted && !r.active);
+
+    // Kiểm tra xem hội thoại mục tiêu có lệnh đang chạy dở (>= 2 bước, không quá cũ) hay không.
+    const ownAll = options.conversationId
+      ? groupRecords.filter((r) => r.session === options.conversationId)
+      : groupRecords;
+    const newest = ownAll.reduce<CommandRecord | undefined>((a, b) => (!a || b.lastStep > a.lastStep ? b : a), undefined);
+    const liveCmd = newest
+      && newest.active
+      && !newest.interrupted
+      && newest.steps.length >= 2
+      && Number.isFinite(Date.parse(newest.lastStep))
+      && now.getTime() - Date.parse(newest.lastStep) <= STALE_MS
+      ? newest
+      : null;
+
+    if (liveCmd && conversion.method !== 'none') {
+      const pastBefore = completed.filter((r) => r.id !== liveCmd.id && r.start < liveCmd.start);
+      const liveStart = Number.isFinite(Date.parse(liveCmd.start)) ? new Date(liveCmd.start) : now;
+      const before = forecastAgFromPast(pastBefore, conversion, liveStart, config.nhom_toi_thieu, {
+        ...options,
+        conversationId: liveCmd.session,
+        ...(used5h !== undefined && { quotaUsed: used5h }),
+        ...(!options.prompt && liveCmd.signals?.lang && { langOverride: liveCmd.signals.lang }),
+      });
+      const runFc = forecastAgRunning(pastBefore, before, liveCmd.steps, conversion, config, config.nhom_toi_thieu);
+      if (runFc) {
+        const big = bigCommand(config, runFc.hi, used5h);
+        const groupLevel: Level = big?.over || tone === 'critical' ? 'alert' : big || runFc.bloated || tone === 'low' ? 'warn' : 'normal';
+        if (LEVEL_RANK[groupLevel] > LEVEL_RANK[overall]) overall = groupLevel;
+        if (runFc.bloated) {
+          anyBloated = true;
+          if (runFc.before) {
+            bloatMessages.push(text.bloat(lang, percentText(lang, runFc.spent), percentText(lang, runFc.before.hi), left5h, tone));
+          }
+        }
+        const span = approx(percentSpan(lang, runFc.lo, runFc.hi));
+        const marks = agMarksOf(lang, runFc, runFc.step);
+        const grown = runFc.bloated ? (vi ? ' ⚠ phình' : ' ⚠ growing') : '';
+        segs.push(`${big ? '⚠ ' : ''}${vi ? 'lệnh' : 'task'} ${span}${marks}${grown}`);
+        return `${label}: ${segs.join(' · ')}`;
+      }
+    }
+
     const fc = report
-      ? forecastAgNext(report, g.name, conversion, now, config.nhom_toi_thieu, { ...options, ...(used5h !== undefined && { quotaUsed: used5h }) })
+      ? forecastAgFromPast(completed, conversion, now, config.nhom_toi_thieu, { ...options, ...(used5h !== undefined && { quotaUsed: used5h }) })
       : null;
 
     const big = fc ? bigCommand(config, fc.hi, used5h) : null;
@@ -460,5 +593,156 @@ export function agStatusLineFull(
     return `${label}: ${segs.join(' · ')}`;
   });
 
-  return { line: rendered.join(' | '), level: overall, warn: overall !== 'normal' };
+  return {
+    line: rendered.join(' | '),
+    level: overall,
+    warn: overall !== 'normal',
+    bloated: anyBloated,
+    ...(bloatMessages.length > 0 && { bloatMessage: bloatMessages.join('\n') }),
+  };
+}
+
+export interface AgWalkForwardOptions {
+  groupName?: string;
+  since?: string;
+  until?: string;
+  minGroup?: number;
+  includeBench?: boolean;
+  config?: Config;
+}
+
+export interface AgWalkForwardResult {
+  groupName: string;
+  since: string;
+  until: string;
+  conversion: AgConversion;
+  cleanIntervals: number;
+  totalCommands: number;
+  phase1All: Score;
+  phase1Ok: Score;
+  phase1AtStepAll: Score;
+  phase2AtStepAll: Score;
+  phase1AtStepOk: Score;
+  phase2AtStepOk: Score;
+  bloatedCommands: number;
+}
+
+type EvalPair = { actual: number; lo: number; hi: number };
+const scorePairs = (pairs: EvalPair[]): Score =>
+  score(pairs.map((p) => ({ item: { usd: p.actual }, b: { lo: p.lo, hi: p.hi } }) as never), 'b');
+
+/**
+ * Chạy kiểm chứng walk-forward (không nhìn trước tương lai) cho Antigravity:
+ * so sánh Nhịp 1 (trước khi chạy) và Nhịp 2 (sau bước 3, gọi trực tiếp `running()` + `isBloated()`).
+ */
+export function agWalkForward(
+  report: Report,
+  samples: AgQuotaSample[],
+  options: AgWalkForwardOptions = {},
+): AgWalkForwardResult {
+  const groupName = options.groupName ?? 'Gemini Models';
+  const since = options.since ?? '0000';
+  const until = options.until ?? '9999';
+  const minGroup = options.minGroup ?? 20;
+  const includeBench = options.includeBench === true;
+  const config = options.config ?? DEFAULTS;
+
+  const intervals = agIntervals(samples, report.timeline, groupName);
+  const cleanIntervals = intervals.filter((i) => i.clean).length;
+  const conversion = learnAgConversion(intervals);
+  const evalConv: AgConversion = conversion.method === 'none'
+    ? { method: 'rough', points: 0, perMillionTokens: 1 }
+    : conversion;
+
+  const all = digests(report)
+    .flatMap((d) => d.records)
+    .filter((r) => modelGroupName(r.model) === groupName && !r.interrupted && !r.active && (includeBench || !isBenchRecord(r)))
+    .sort((a, b) => a.start.localeCompare(b.start));
+
+  const target = all.filter((r) => r.start >= since && r.start < until);
+  const phase1All: EvalPair[] = [];
+  const phase1Ok: EvalPair[] = [];
+  const phase1AtStepAll: EvalPair[] = [];
+  const phase2AtStepAll: EvalPair[] = [];
+  const phase1AtStepOk: EvalPair[] = [];
+  const phase2AtStepOk: EvalPair[] = [];
+  let bloatedCommands = 0;
+
+  for (const r of target) {
+    const past = all.filter((p) => p.start < r.start && p.end <= r.start);
+    const actual = agToPercent(evalConv, recordMix(r));
+    if (actual === null || !(actual > 0)) continue;
+    const before = forecastAgFromPast(past, evalConv, new Date(r.start), minGroup, {
+      conversationId: r.session,
+      langOverride: r.signals?.lang,
+      includeBench,
+    });
+    if (!before) continue;
+
+    const p1: EvalPair = { actual, lo: before.lo, hi: before.hi };
+    phase1All.push(p1);
+    if (before.status === 'ok') phase1Ok.push(p1);
+
+    if (r.steps.length >= AT_STEP) {
+      const run3 = forecastAgRunning(past, before, r.steps.slice(0, AT_STEP), evalConv, config, minGroup);
+      if (run3) {
+        const p2: EvalPair = { actual, lo: run3.lo, hi: run3.hi };
+        phase1AtStepAll.push(p1);
+        phase2AtStepAll.push(p2);
+        if (before.status === 'ok' && run3.status === 'ok') {
+          phase1AtStepOk.push(p1);
+          phase2AtStepOk.push(p2);
+        }
+      }
+    }
+
+    if (r.steps.length >= 2) {
+      let triggered = false;
+      for (let k = 2; k <= r.steps.length; k++) {
+        const rk = forecastAgRunning(past, before, r.steps.slice(0, k), evalConv, config, minGroup);
+        if (rk?.bloated) { triggered = true; break; }
+      }
+      if (triggered) bloatedCommands++;
+    }
+  }
+
+  return {
+    groupName,
+    since,
+    until,
+    conversion,
+    cleanIntervals,
+    totalCommands: target.length,
+    phase1All: scorePairs(phase1All),
+    phase1Ok: scorePairs(phase1Ok),
+    phase1AtStepAll: scorePairs(phase1AtStepAll),
+    phase2AtStepAll: scorePairs(phase2AtStepAll),
+    phase1AtStepOk: scorePairs(phase1AtStepOk),
+    phase2AtStepOk: scorePairs(phase2AtStepOk),
+    bloatedCommands,
+  };
+}
+
+const pctFmt = (v: number) => (Number.isFinite(v) ? `${(v * 100).toFixed(1).replace('.', ',')}%` : '–');
+const timesFmt = (v: number) => (Number.isFinite(v) ? `${v.toFixed(1).replace('.', ',')}×` : '–');
+
+export function agWalkForwardText(r: AgWalkForwardResult): string {
+  const sinceLabel = r.since === '0000' ? 'toàn bộ lịch sử' : r.since;
+  const rows: [string, Score][] = [
+    ['Nhịp 1 — Trước khi chạy (tất cả)', r.phase1All],
+    ['Nhịp 1 — Trước khi chạy (chỉ ok)', r.phase1Ok],
+    [`Nhịp 1 — Trên tập ≥ ${AT_STEP} bước (tất cả)`, r.phase1AtStepAll],
+    [`Nhịp 2 — Sau bước ${AT_STEP} (tất cả)`, r.phase2AtStepAll],
+    [`Nhịp 1 — Trên tập ≥ ${AT_STEP} bước (chỉ ok)`, r.phase1AtStepOk],
+    [`Nhịp 2 — Sau bước ${AT_STEP} (chỉ ok)`, r.phase2AtStepOk],
+  ];
+  return [
+    `Antigravity (${r.groupName}) · mốc: ${sinceLabel} · quy đổi: ${r.conversion.method} (${r.cleanIntervals}/${MIN_WEIGHTS} khoảng sạch).`,
+    table(
+      ['Giai đoạn', 'Lệnh', 'Trúng', 'Dưới', 'Vượt', 'Rộng trung vị'],
+      rows.map(([name, s]) => [name, String(s.n), pctFmt(s.hit), pctFmt(s.below), pctFmt(s.above), timesFmt(s.widthMedian)]),
+      1,
+    ),
+    `Cảnh báo phình (isBloated) kích hoạt: ${r.bloatedCommands}/${r.phase1All.n} lệnh · Tiến độ chấm mù: ${r.phase1Ok.n}/20 lệnh ok, ${r.cleanIntervals}/${MIN_WEIGHTS} khoảng sạch.`,
+  ].join('\n');
 }

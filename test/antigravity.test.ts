@@ -339,8 +339,55 @@ test('cli: cờ --provider chọn đúng nguồn dữ liệu, không ảnh hư�
   const claudeExplicit = execFileSync(process.execPath, [cli, '--provider', 'claude', '--dir', claudeFixtures], { encoding: 'utf8' });
   assert.equal(claudeExplicit, claudeDefault);
 
-  // Provider không hợp lệ -> thoát mã 1.
-  const bad = spawnSync(process.execPath, [cli, '--provider', 'unknown-provider'], { encoding: 'utf8' });
+  // Provider không hợp lệ -> thoát mã 1, mặc định báo lỗi tiếng Anh.
+  const bad = spawnSync(process.execPath, [cli, '--provider', 'unknown-provider', '--kho', emptyStore], { encoding: 'utf8' });
   assert.equal(bad.status, 1);
-  assert.match(bad.stderr, /Nguồn dữ liệu không hỗ trợ/);
+  assert.match(bad.stderr, /Unsupported provider: unknown-provider/);
+});
+
+test('cli: --help, lỗi --provider và lỗi tham số hỗ trợ đúng en (mặc định) và vi (qua cấu hình)', async () => {
+  const enStore = await mkdtemp(path.join(tmpdir(), 'tf-cli-lang-en-'));
+  const viStore = await mkdtemp(path.join(tmpdir(), 'tf-cli-lang-vi-'));
+  try {
+    await writeFile(path.join(viStore, 'cau-hinh.json'), JSON.stringify({ ngon_ngu: 'vi' }), 'utf8');
+
+    // 1. --help: mặc định en, đổi cấu hình sang vi thì in HELP_VI.
+    const helpEn = execFileSync(process.execPath, [cli, '--help', '--kho', enStore], { encoding: 'utf8' });
+    assert.match(helpEn, /^quotacast: token usage & quota forecast/);
+    assert.match(helpEn, /setup-statusline\s+add or update quotacast statusLine/);
+
+    const helpVi = execFileSync(process.execPath, [cli, '--help', '--kho', viStore], { encoding: 'utf8' });
+    assert.match(helpVi, /^quotacast: bảng chi phí token/);
+    assert.match(helpVi, /setup-statusline\s+tự thêm statusLine/);
+
+    // 2. Sai --provider: en vs vi.
+    const badProvEn = spawnSync(process.execPath, [cli, '--provider', 'bogus', '--kho', enStore], { encoding: 'utf8' });
+    assert.equal(badProvEn.status, 1);
+    assert.match(badProvEn.stderr, /Unsupported provider: bogus/);
+
+    const badProvVi = spawnSync(process.execPath, [cli, '--provider', 'bogus', '--kho', viStore], { encoding: 'utf8' });
+    assert.equal(badProvVi.status, 1);
+    assert.match(badProvVi.stderr, /Nguồn dữ liệu không hỗ trợ: bogus/);
+
+    // 3. Sai cờ / lỗi parseArgs (khối catch ngoài cùng): Error: vs Lỗi:.
+    const badFlagEn = spawnSync(process.execPath, [cli, '--kho', enStore, '--unknown-flag'], { encoding: 'utf8' });
+    assert.equal(badFlagEn.status, 1);
+    assert.match(badFlagEn.stderr, /^Error: /);
+
+    const badFlagVi = spawnSync(process.execPath, [cli, '--kho', viStore, '--unknown-flag'], { encoding: 'utf8' });
+    assert.equal(badFlagVi.status, 1);
+    assert.match(badFlagVi.stderr, /^Lỗi: /);
+
+    // 4. Lệnh không hợp lệ -> in bảng help đúng ngôn ngữ.
+    const badCmdEn = spawnSync(process.execPath, [cli, 'khong-ton-tai', '--kho', enStore], { encoding: 'utf8' });
+    assert.equal(badCmdEn.status, 1);
+    assert.match(badCmdEn.stderr, /^quotacast: token usage & quota forecast/);
+
+    const badCmdVi = spawnSync(process.execPath, [cli, 'khong-ton-tai', '--kho', viStore], { encoding: 'utf8' });
+    assert.equal(badCmdVi.status, 1);
+    assert.match(badCmdVi.stderr, /^quotacast: bảng chi phí token/);
+  } finally {
+    await rm(enStore, { recursive: true, force: true });
+    await rm(viStore, { recursive: true, force: true });
+  }
 });

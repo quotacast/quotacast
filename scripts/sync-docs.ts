@@ -60,8 +60,9 @@ async function readSrcSummary(rootDir: string): Promise<{ name: string; desc: st
 }
 
 function parseCliHelp(cliSource: string): { commands: [string, string][]; flags: [string, string][] } {
-  const match = /const HELP = `([\s\S]*?)`;/.exec(normNL(cliSource));
-  if (!match) throw new Error('Không tìm thấy khối HELP trong src/cli.ts');
+  const normalized = normNL(cliSource);
+  const match = /const HELP_VI = `([\s\S]*?)`;/.exec(normalized) ?? /const HELP = `([\s\S]*?)`;/.exec(normalized);
+  if (!match) throw new Error('Không tìm thấy khối HELP_VI hoặc HELP trong src/cli.ts');
   const commands: [string, string][] = [];
   const flags: [string, string][] = [];
   for (const raw of match[1]!.split('\n').slice(1)) {

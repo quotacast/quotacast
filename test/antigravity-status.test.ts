@@ -566,3 +566,84 @@ test('agy Nhịp 2: nhận diện lệnh đang chạy, cập nhật dự báo sa
     await mock.cleanup();
   }
 });
+
+test('cli statusline --provider antigravity biên (en & vi): kho rỗng, không có transcript, 1 vs 2 nhóm và mọi cửa sổ đã hết hạn', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'tf-ag-sl-edge-'));
+  try {
+    const emptyBrain = path.join(root, 'missing-brain');
+    const enStore = path.join(root, 'en-store');
+    const viStore = path.join(root, 'vi-store');
+    await mkdir(enStore, { recursive: true });
+    await mkdir(viStore, { recursive: true });
+    await writeFile(path.join(viStore, 'cau-hinh.json'), JSON.stringify({ ngon_ngu: 'vi' }), 'utf8');
+
+    const runStatus = (store: string) =>
+      execFileSync(process.execPath, [cli, 'statusline', '--provider', 'antigravity', '--kho', store, '--dir', emptyBrain], {
+        encoding: 'utf8',
+      }).trim();
+
+    // 1. Kho rỗng + không có transcript -> in gợi ý pipe đúng cả en (mặc định) và vi.
+    assert.match(runStatus(enStore), /^Antigravity: no quota data yet \(pipe:/);
+    assert.match(runStatus(viStore), /^Antigravity: chưa có số hạn mức \(pipe:/);
+
+    // 2. Có mốc 1 nhóm nhưng chưa có transcript -> không crash, báo cần thêm mốc ở cả en và vi.
+    const nowMs = Date.now();
+    const fut5h = Math.floor((nowMs + 3 * 3_600_000) / 1000);
+    const futWk = Math.floor((nowMs + 5 * 24 * 3_600_000) / 1000);
+    const oneActive: AgQuotaSample = {
+      provider: 'antigravity',
+      time: new Date(nowMs - 60_000).toISOString(),
+      groups: [
+        { name: 'Gemini Models', fiveHour: { id: 'gemini-5h', window: '5h', used: 12.5, resetsAt: fut5h }, weekly: { id: 'gemini-weekly', window: 'weekly', used: 20, resetsAt: futWk } },
+        { name: 'Claude and GPT models', fiveHour: { id: '3p-5h', window: '5h', used: 0 }, weekly: { id: '3p-weekly', window: 'weekly', used: 0 } },
+      ],
+    };
+    await writeFile(agStoreFile(enStore), `${JSON.stringify(oneActive)}\n`, 'utf8');
+    await writeFile(agStoreFile(viStore), `${JSON.stringify(oneActive)}\n`, 'utf8');
+
+    const oneEn = runStatus(enStore);
+    assert.match(oneEn, /^Gemini: 5h 12\.5% \(resets \d\d:\d\d\) · week 20% · \(need more % samples to forecast next task\)$/);
+    assert.ok(!oneEn.includes('Claude/GPT'));
+
+    const oneVi = runStatus(viStore);
+    assert.match(oneVi, /^Gemini: 5h 12,5% \(đặt lại \d\d:\d\d\) · tuần 20% · \(cần thêm mốc % để dự báo lệnh tới\)$/);
+    assert.ok(!oneVi.includes('Claude/GPT'));
+
+    // 3. Cả 2 nhóm cùng hoạt động (> 0%) -> hiện đủ "Gemini: ... | Claude/GPT: ..." ở cả en và vi.
+    const twoActive: AgQuotaSample = {
+      provider: 'antigravity',
+      time: new Date(nowMs - 30_000).toISOString(),
+      groups: [
+        { name: 'Gemini Models', fiveHour: { id: 'gemini-5h', window: '5h', used: 12.5, resetsAt: fut5h }, weekly: { id: 'gemini-weekly', window: 'weekly', used: 20, resetsAt: futWk } },
+        { name: 'Claude and GPT models', fiveHour: { id: '3p-5h', window: '5h', used: 4.5, resetsAt: fut5h }, weekly: { id: '3p-weekly', window: 'weekly', used: 8, resetsAt: futWk } },
+      ],
+    };
+    await writeFile(agStoreFile(enStore), `${JSON.stringify(twoActive)}\n`, 'utf8');
+    await writeFile(agStoreFile(viStore), `${JSON.stringify(twoActive)}\n`, 'utf8');
+
+    assert.match(runStatus(enStore), /^Gemini: 5h 12\.5% .+ \| Claude\/GPT: 5h 4\.5% /);
+    assert.match(runStatus(viStore), /^Gemini: 5h 12,5% .+ \| Claude\/GPT: 5h 4,5% /);
+
+    // 4. Mọi cửa sổ 5h và tuần đều đã hết hạn -> KHÔNG được in nhầm "all groups 0%" / "tất cả nhóm 0%".
+    const pastSec = Math.floor((nowMs - 3_600_000) / 1000);
+    const expired: AgQuotaSample = {
+      provider: 'antigravity',
+      time: new Date(nowMs - 4 * 3_600_000).toISOString(),
+      groups: [
+        { name: 'Gemini Models', fiveHour: { id: 'gemini-5h', window: '5h', used: 45, resetsAt: pastSec }, weekly: { id: 'gemini-weekly', window: 'weekly', used: 60, resetsAt: pastSec } },
+      ],
+    };
+    await writeFile(agStoreFile(enStore), `${JSON.stringify(expired)}\n`, 'utf8');
+    await writeFile(agStoreFile(viStore), `${JSON.stringify(expired)}\n`, 'utf8');
+
+    const expEn = runStatus(enStore);
+    assert.match(expEn, /^Antigravity: no quota data yet \(pipe:/);
+    assert.ok(!expEn.includes('all groups 0%'));
+
+    const expVi = runStatus(viStore);
+    assert.match(expVi, /^Antigravity: chưa có số hạn mức \(pipe:/);
+    assert.ok(!expVi.includes('tất cả nhóm 0%'));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

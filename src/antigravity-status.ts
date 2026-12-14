@@ -475,7 +475,8 @@ export function agStatusLineFull(
   const lang = config.ngon_ngu;
   const vi = lang === 'vi';
   const groups = currentAgGroups(samples, now);
-  if (!samples.length || !groups.length) {
+  const hasLive = groups.some((g) => g.fiveHour || g.weekly);
+  if (!samples.length || !hasLive) {
     return {
       line: vi
         ? `Antigravity: chưa có số hạn mức (pipe: ${PIPE_HINT})`

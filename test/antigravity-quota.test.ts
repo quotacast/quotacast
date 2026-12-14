@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -249,4 +249,130 @@ test('cli: pipe agy usage --json vào log-quota --provider antigravity rồi xem
   assert.match(agQuotaReport([sample], new Date(), 'en'), /Antigravity quota \(by model group\):/);
   assert.match(agQuotaReport([sample], new Date(), 'vi'), /Hạn mức Antigravity \(theo nhóm mô hình\):/);
   assert.match(agQuotaReport([sample], new Date(), 'vi'), /Hạn mức 5 giờ: đã dùng 6,6%, còn 93,4%/);
+}));
+
+test('cli log-quota --provider antigravity biên: stdin rỗng/lỗi, --kho lồng cấp mới, chống lặp, đổi cửa sổ 5h (40% -> 3%) và thiếu bucket', () => withStore((root) => {
+  const emptyBrain = path.join(root, 'no-brain');
+  const nestedStore = path.join(root, 'new-dir', 'nested-kho');
+  const runLog = (store: string, stdin: string) =>
+    spawnSync(process.execPath, [cli, 'log-quota', '--provider', 'antigravity', '--kho', store, '--dir', emptyBrain], {
+      input: stdin,
+      encoding: 'utf8',
+    });
+
+  // 1. Stdin rỗng, JSON sai cú pháp, thiếu groups trên kho mới chưa tồn tại -> thoát 0, không tạo file rác.
+  for (const bad of ['', '{broken-json', '{"status":"SUCCESS","command":{"data":{}}}']) {
+    const r = runLog(nestedStore, bad);
+    assert.equal(r.status, 0, `phải thoát 0 với input: ${bad}`);
+    assert.match(r.stdout.trim(), /^Antigravity: no quota data yet \(pipe:/);
+    assert.equal(existsSync(agStoreFile(nestedStore)), false, 'không được tạo file rác khi input không hợp lệ');
+  }
+
+  // 2. Pipe hợp lệ (chỉ có 1 nhóm, thiếu bucket weekly và thiếu reset_time) -> tự tạo thư mục --kho lồng cấp và ghi đúng 1 dòng.
+  const fut5hWin1 = new Date(Date.now() + 2 * 3_600_000).toISOString();
+  const oneGroupNoWeekly = JSON.stringify({
+    status: 'SUCCESS',
+    command: {
+      data: {
+        groups: [{ name: 'Gemini Models', buckets: [{ id: 'gemini-5h', window: '5h', remaining_fraction: 0.6 }] }],
+      },
+    },
+  });
+  const rFirst = runLog(nestedStore, oneGroupNoWeekly);
+  assert.equal(rFirst.status, 0);
+  assert.match(rFirst.stdout.trim(), /^Gemini: 5h 40% · \(need more % samples to forecast next task\)$/);
+  assert.equal(existsSync(agStoreFile(nestedStore)), true);
+  assert.equal(readFileSync(agStoreFile(nestedStore), 'utf8').trim().split('\n').length, 1);
+
+  // 3. Ghi mẫu có reset_time ở cửa sổ 1 (40%), rồi lặp lại y hệt -> không ghi trùng.
+  const win1Payload = JSON.stringify({
+    status: 'SUCCESS',
+    command: {
+      data: {
+        groups: [{ name: 'Gemini Models', buckets: [{ id: 'gemini-5h', window: '5h', remaining_fraction: 0.6, reset_time: fut5hWin1 }] }],
+      },
+    },
+  });
+  assert.equal(runLog(nestedStore, win1Payload).status, 0);
+  assert.equal(readFileSync(agStoreFile(nestedStore), 'utf8').trim().split('\n').length, 2);
+  assert.equal(runLog(nestedStore, win1Payload).status, 0);
+  assert.equal(readFileSync(agStoreFile(nestedStore), 'utf8').trim().split('\n').length, 2, 'lặp cùng payload không được ghi trùng');
+
+  // 4. Đổi sang cửa sổ 5h mới (resetsAt lớn hơn, % tụt từ 40% xuống 3%) -> phải ghi nhận dòng mới và hiện 3%.
+  const fut5hWin2 = new Date(Date.now() + 7 * 3_600_000).toISOString();
+  const win2Payload = JSON.stringify({
+    status: 'SUCCESS',
+    command: {
+      data: {
+        groups: [{ name: 'Gemini Models', buckets: [{ id: 'gemini-5h', window: '5h', remaining_fraction: 0.97, reset_time: fut5hWin2 }] }],
+      },
+    },
+  });
+  const rRollover = runLog(nestedStore, win2Payload);
+  assert.equal(rRollover.status, 0);
+  assert.match(rRollover.stdout.trim(), /^Gemini: 5h 3% \(resets \d\d:\d\d\) · \(need more % samples to forecast next task\)$/);
+  assert.equal(readFileSync(agStoreFile(nestedStore), 'utf8').trim().split('\n').length, 3);
+}));
+
+test('cli quota --provider antigravity biên: kho rỗng, 1 nhóm thiếu weekly vs 2 nhóm đầy đủ ở cả en và vi', () => withStore((root) => {
+  const enStore = path.join(root, 'en-store');
+  const viStore = path.join(root, 'vi-store');
+  mkdirSync(viStore, { recursive: true });
+  writeFileSync(path.join(viStore, 'cau-hinh.json'), JSON.stringify({ ngon_ngu: 'vi' }), 'utf8');
+
+  const runQuota = (store: string) =>
+    execFileSync(process.execPath, [cli, 'quota', '--provider', 'antigravity', '--kho', store], { encoding: 'utf8' });
+
+  // 1. Kho rỗng: en (mặc định) và vi (qua cau-hinh.json).
+  assert.match(runQuota(enStore), /No Antigravity quota numbers recorded yet/);
+  assert.match(runQuota(viStore), /Chưa ghi được số hạn mức Antigravity nào/);
+
+  // 2. Chỉ 1 nhóm và thiếu bucket weekly -> hiện đúng thông báo thiếu cửa sổ tuần, không crash.
+  const fut5h = new Date(Date.now() + 3 * 3_600_000).toISOString();
+  const oneGroup = parseAgUsage(JSON.stringify({
+    status: 'SUCCESS',
+    command: {
+      data: {
+        groups: [{ name: 'Gemini Models', buckets: [{ id: 'gemini-5h', window: '5h', remaining_fraction: 0.88, reset_time: fut5h }] }],
+      },
+    },
+  }), new Date())!;
+  mkdirSync(enStore, { recursive: true });
+  writeFileSync(agStoreFile(enStore), `${JSON.stringify(oneGroup)}\n`, 'utf8');
+  writeFileSync(agStoreFile(viStore), `${JSON.stringify(oneGroup)}\n`, 'utf8');
+
+  const oneEn = runQuota(enStore);
+  assert.match(oneEn, /Gemini Models:/);
+  assert.match(oneEn, /5-hour limit: 12% used, 88% left/);
+  assert.match(oneEn, /Weekly limit: no number for the current window/);
+  assert.ok(!oneEn.includes('Claude and GPT models'));
+
+  const oneVi = runQuota(viStore);
+  assert.match(oneVi, /Hạn mức Antigravity \(theo nhóm mô hình\):/);
+  assert.match(oneVi, /Hạn mức 5 giờ: đã dùng 12%, còn 88%/);
+  assert.match(oneVi, /Hạn mức tuần : chưa có số cho cửa sổ hiện tại/);
+  assert.ok(!oneVi.includes('Claude and GPT models'));
+
+  // 3. Đủ 2 nhóm (Gemini Models + Claude and GPT models) ở cả en và vi.
+  const futWk = new Date(Date.now() + 5 * 24 * 3_600_000).toISOString();
+  const twoGroups = parseAgUsage(mockAgyJson({
+    gemini5hRem: 0.85,
+    gemini5hReset: fut5h,
+    geminiWeekRem: 0.75,
+    geminiWeekReset: futWk,
+    third5hRem: 0.92,
+    third5hReset: fut5h,
+    thirdWeekRem: 0.9,
+    thirdWeekReset: futWk,
+  }), new Date())!;
+  writeFileSync(agStoreFile(enStore), `${JSON.stringify(twoGroups)}\n`, 'utf8');
+  writeFileSync(agStoreFile(viStore), `${JSON.stringify(twoGroups)}\n`, 'utf8');
+
+  const twoEn = runQuota(enStore);
+  assert.match(twoEn, /Gemini Models:[\s\S]*5-hour limit: 15% used, 85% left/);
+  assert.match(twoEn, /Claude and GPT models:[\s\S]*5-hour limit: 8% used, 92% left/);
+
+  const twoVi = runQuota(viStore);
+  assert.match(twoVi, /Gemini Models:[\s\S]*Hạn mức 5 giờ: đã dùng 15%, còn 85%/);
+  assert.match(twoVi, /Claude and GPT models:[\s\S]*Hạn mức 5 giờ: đã dùng 8%, còn 92%/);
 }));

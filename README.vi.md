@@ -35,6 +35,8 @@ claude plugin marketplace remove quotacast
 ```
 
 > Luồng cài đặt trực tiếp từ GitHub công khai (`marketplace add`, `install`, `setup-statusline`, `remove-statusline`) đã được kiểm thử thực tế trên Windows. Cách xử lý đường dẫn macOS và Linux đã có unit test, nhưng **chưa kiểm chứng trên máy macOS hay Linux thật.**
+>
+> Dùng Antigravity CLI? Xem mục [Antigravity (`--provider antigravity`)](#antigravity---provider-antigravity).
 
 ## Công cụ làm gì
 
@@ -56,7 +58,7 @@ Mọi thứ nằm trong `~/.token-forecast` trên máy bạn.
 | Tên phiên, dòng recap, mô tả ngắn agent ghi ở nhãn | Code và kết quả công cụ |
 | Mẫu hạn mức (% đã dùng và lúc nào) | Thông tin đăng nhập, API key (không bao giờ đọc) |
 
-- **File lịch sử của Claude Code là chỉ đọc.** Công cụ không sửa, không di chuyển, không xóa.
+- **File lịch sử cục bộ là chỉ đọc.** Công cụ không sửa, không di chuyển, không xóa log của Claude Code hay file `transcript.jsonl` của Antigravity.
 - **Không gửi gì ra mạng.** v0.1 hoàn toàn không có mã mạng. Có cài đặt `telemetry` (mặc định bật) và `/tf telemetry show` cho xem trước *sẽ* gửi gì sau này: chỉ các số đã làm tròn và mã trong danh sách trắng ([src/privacy.ts](src/privacy.ts)). Tắt bằng `/tf config telemetry=off`. Trước khi bật gửi thật sẽ kiểm tra luật và cập nhật README này.
 - Không muốn lưu chữ tự do? `/tf config save-text=off` ngừng lưu tên phiên, recap, mô tả nhãn và xóa phần đã lưu.
 
@@ -77,6 +79,31 @@ Gõ trong Claude Code (dòng phải đứng một mình), hoặc chạy `node sr
 | `/tf quota` | % hạn mức 5 giờ đã dùng |
 | `/tf labels` | Đo việc gắn nhãn `[tf]` |
 | `/tf telemetry show` | Xem trước dữ liệu có thể gửi (hiện chưa gửi gì) |
+
+## Antigravity (`--provider antigravity`)
+
+`quotacast` cũng hỗ trợ đọc lịch sử Antigravity cục bộ (`transcript.jsonl`, chỉ đọc) qua CLI — chạy 100% trên máy với **0 lời gọi mạng** (`quotacast` không tự gọi `agy`; bạn chủ động pipe đầu ra của `agy usage --json`).
+
+1. **Ghi mốc hạn mức từ CLI** (pipe `agy usage --json` vào `stdin`):
+
+```bash
+agy usage --json | node src/cli.ts log-quota --provider antigravity
+```
+
+2. **Xem nhanh 1 dòng hạn mức & dự báo lệnh tới:**
+
+```bash
+node src/cli.ts statusline --provider antigravity
+```
+
+3. **Xem chi tiết hạn mức theo nhóm mô hình** (`Gemini Models`, `Claude and GPT models`):
+
+```bash
+node src/cli.ts quota --provider antigravity
+```
+
+- **Lưu cục bộ tách biệt:** Mốc hạn mức Antigravity được lưu riêng trong `~/.token-forecast/han-muc-antigravity.jsonl`, tách khỏi dữ liệu Claude Code (`han-muc.jsonl`) để hai nguồn không trộn lẫn.
+- **Về nhãn `(thô)` / `(rough)` và `(ít dữ liệu)` / `(little data)`:** Khi chưa đủ 30 khoảng hạn mức sạch, thanh trạng thái gắn nhãn `(rough)` / `(thô)` (tạm quy đổi theo tỷ lệ `%` trên mỗi triệu token); sau khi đủ 30 khoảng sạch sẽ tự chuyển sang học trọng số riêng cho 4 loại token. Tương tự, nhãn `(little data)` / `(ít dữ liệu)` hiện cho tới khi có đủ 30 lệnh thật.
 
 ## Những dòng tiếng Anh do Claude Code tự in
 
@@ -120,7 +147,7 @@ Bài test có công cụ (10 việc cố định, chạy tự động) đạt 10
 ## Giới hạn đã biết
 
 - Xây và đo trên cách dùng Claude Code của một người, gói Pro. Gói, mô hình, thói quen khác có thể khác nhiều.
-- Chỉ Claude Code. Việc của agent con không được dự báo riêng.
+- Hỗ trợ Claude Code (mặc định) và Antigravity CLI (`--provider antigravity`, hiện chạy ở tầng CLI, chưa có plugin UI riêng cho IDE). Việc của agent con không được dự báo riêng.
 - Số đô la là giá API công khai, **không phải** tiền gói của bạn. Hạn mức thật của gói chỉ thấy qua % số nguyên.
 - % hạn mức đọc từ dữ liệu thanh trạng thái, nên cần cài thanh trạng thái. Ở chế độ `claude -p` (không tương tác) không có thanh trạng thái nên không có mẫu % mới.
 - Luồng cài đặt plugin trực tiếp từ GitHub công khai (`marketplace add`, `install`, `setup-statusline`, `remove-statusline`) đã được kiểm thử thực tế trên Windows; cách xử lý đường dẫn macOS và Linux đã có unit test nhưng chưa chạy trên máy macOS/Linux thật.

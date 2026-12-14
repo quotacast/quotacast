@@ -138,7 +138,7 @@ export async function readAgSamples(dir: string, options: { includeBench?: boole
  * - Nếu không có cửa sổ có `resetsAt` đang chạy, giữ mẫu chưa kích hoạt đồng hồ (`resetsAt` rỗng) mới nhất.
  */
 export function currentAgBucket(samples: AgQuotaSample[], groupName: string, key: BucketKey, now: Date): AgBucket | undefined {
-  let bestTimed: AgBucket | undefined;
+  let bestTimed: (AgBucket & { resetsAt: number }) | undefined;
   let bestUntimed: { time: string; bucket: AgBucket } | undefined;
   const nowMs = now.getTime();
 
@@ -147,10 +147,11 @@ export function currentAgBucket(samples: AgQuotaSample[], groupName: string, key
     const g = s.groups.find((x) => x.name === groupName);
     const b = g?.[key];
     if (!b) continue;
-    if (b.resetsAt !== undefined) {
-      if (b.resetsAt * 1000 <= nowMs) continue;
-      if (!bestTimed || b.resetsAt > bestTimed.resetsAt || (b.resetsAt === bestTimed.resetsAt && b.used > bestTimed.used)) {
-        bestTimed = b;
+    const { resetsAt } = b;
+    if (resetsAt !== undefined) {
+      if (resetsAt * 1000 <= nowMs) continue;
+      if (!bestTimed || resetsAt > bestTimed.resetsAt || (resetsAt === bestTimed.resetsAt && b.used > bestTimed.used)) {
+        bestTimed = { ...b, resetsAt };
       }
     } else if (!bestUntimed || s.time >= bestUntimed.time) {
       bestUntimed = { time: s.time, bucket: b };

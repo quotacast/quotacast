@@ -2,6 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { score, type Score } from './backtest.ts';
+import { isBenchRecord } from './bench.ts';
 import { forecast, MIN_GROUP, running, startOf, startStats, type Forecast, type Start } from './forecast.ts';
 import { table } from './format.ts';
 import type { Mark } from './hooks.ts';
@@ -21,11 +22,11 @@ export const NARROWER = 0.95;
 
 type Item = Dataset['records'][number];
 
-/** Mỗi lệnh mới cùng các lệnh đã kết thúc trước nó (không nhìn trước tương lai). */
-function replay(records: Item[], compactions: Compaction[], since: string, until: string) {
-  const sorted = [...records].filter((r) => !r.unpriced).sort((a, b) => a.start.localeCompare(b.start));
+/** Mỗi lệnh mới cùng các lệnh đã kết thúc trước nó (không nhìn trước tương lai). Mặc định loại dữ liệu bài test (bench). */
+function replay(records: Item[], compactions: Compaction[], since: string, until: string, includeBench = false) {
+  const sorted = [...records].filter((r) => !r.unpriced && (includeBench || !isBenchRecord(r))).sort((a, b) => a.start.localeCompare(b.start));
   return sorted.filter((r) => r.start >= since && r.start < until).flatMap((record) => {
-    const past = sorted.filter((p) => p.start < record.start && p.end <= record.start && learnable(p));
+    const past = sorted.filter((p) => p.start < record.start && p.end <= record.start && (includeBench ? (!p.interrupted && !p.quota?.mixed && !p.unpriced) : learnable(p)));
     const start = startOf(past, record.session, compactions, record.start);
     return start ? [{ record, past, start }] : [];
   });
@@ -37,8 +38,8 @@ const scoreOf = (list: Pair[]): Score => score(list.map((p) => ({ item: { usd: p
 
 export interface VariableResult { variable: Variable; scored: number; changed: number; without?: Score; with?: Score; proven: boolean }
 
-export function testVariables(records: Item[], compactions: Compaction[], since = NEW_SINCE, until = '9999', minGroup = MIN_GROUP): VariableResult[] {
-  const rows = replay(records, compactions, since, until);
+export function testVariables(records: Item[], compactions: Compaction[], since = NEW_SINCE, until = '9999', minGroup = MIN_GROUP, includeBench = false): VariableResult[] {
+  const rows = replay(records, compactions, since, until, includeBench);
   return VARIABLES.map((variable) => {
     const pairs = rows.flatMap(({ record, past, start }) => {
       const query = bucketsOfRecord(record);
@@ -69,8 +70,8 @@ export function testVariables(records: Item[], compactions: Compaction[], since 
 }
 
 /** Cách dự báo đang dùng, chấm trên lệnh mới: lúc gửi, và sau vài bước (chưa biết và đã biết ý định). */
-export function overallNew(records: Item[], compactions: Compaction[], since = NEW_SINCE, until = '9999', use: Signal[] = PROVEN): [string, Score][] {
-  const rows = replay(records, compactions, since, until).map(({ record, past, start }) => {
+export function overallNew(records: Item[], compactions: Compaction[], since = NEW_SINCE, until = '9999', use: Signal[] = PROVEN, includeBench = false): [string, Score][] {
+  const rows = replay(records, compactions, since, until, includeBench).map(({ record, past, start }) => {
     const query = bucketsOfRecord(record);
     const before = forecast(past, start, undefined, MIN_GROUP, query, use);
     const during = (known: boolean) => (record.steps.length >= AT_STEP
@@ -86,29 +87,31 @@ export async function readMarks(store: string): Promise<Mark[]> {
   return text.split('\n').flatMap((line) => { try { return [JSON.parse(line) as Mark]; } catch { return []; } });
 }
 
-/** Ghép mốc dự báo đã đặt lúc gửi lệnh với lệnh thật (cùng phiên, lệch dưới 1 phút). */
-export function matchMarks(marks: Mark[], records: Item[]): { mark: Mark; record: Item }[] {
+/** Ghép mốc dự báo đã đặt lúc gửi lệnh với lệnh thật (cùng phiên, lệch dưới 1 phút). Mặc định bỏ mốc bài test. */
+export function matchMarks(marks: Mark[], records: Item[], includeBench = false): { mark: Mark; record: Item }[] {
   return marks.flatMap((mark) => {
+    if (!includeBench && mark.bench) return [];
     const at = Date.parse(mark.time);
-    const record = records.find((r) => r.session === mark.session && Math.abs(Date.parse(r.start) - at) < 60_000);
+    const record = records.find((r) => (includeBench || !isBenchRecord(r)) && r.session === mark.session && Math.abs(Date.parse(r.start) - at) < 60_000);
     return record ? [{ mark, record }] : [];
   });
 }
 
 /** Dự báo thật đã đưa ra (không phải chạy lại) so với thực tế. */
-export function liveScore(marks: Mark[], records: Item[]): Score {
-  return scoreOf(matchMarks(marks, records).flatMap(({ mark, record }) => pairOf(record.usd, mark.forecast) ?? []));
+export function liveScore(marks: Mark[], records: Item[], includeBench = false): Score {
+  return scoreOf(matchMarks(marks, records, includeBench).flatMap(({ mark, record }) => pairOf(record.usd, mark.forecast) ?? []));
 }
 
 const pct = (v: number) => (Number.isFinite(v) ? `${(v * 100).toFixed(1).replace('.', ',')}%` : '–');
 const times = (v: number) => (Number.isFinite(v) ? `${v.toFixed(1).replace('.', ',')}×` : '–');
 
-export function experimentText(data: Dataset, marks: Mark[], since = NEW_SINCE, until = '9999'): string {
-  const results = testVariables(data.records, data.compactions, since, until);
-  const overall = overallNew(data.records, data.compactions, since, until);
-  const live = liveScore(marks, data.records);
+export function experimentText(data: Dataset, marks: Mark[], since = NEW_SINCE, until = '9999', includeBench = false): string {
+  const results = testVariables(data.records, data.compactions, since, until, MIN_GROUP, includeBench);
+  const overall = overallNew(data.records, data.compactions, since, until, PROVEN, includeBench);
+  const scopedMarks = marks.filter((m) => m.time >= since && m.time < until);
+  const live = liveScore(scopedMarks, data.records, includeBench);
   return [
-    `Lệnh mới: từ ${since.slice(0, 10)}. Chứng minh khi: ít nhất ${MIN_CHANGED} lệnh bị đổi dự báo, độ rộng trung vị còn ≤ ${NARROWER * 100}%, trúng không giảm.`,
+    `Lệnh mới: từ ${since}. Chứng minh khi: ít nhất ${MIN_CHANGED} lệnh bị đổi dự báo, độ rộng trung vị còn ≤ ${NARROWER * 100}%, trúng không giảm.`,
     table(['Biến', 'Chấm', 'Bị đổi', 'Trúng không→có', 'Rộng không→có', 'Kết luận'], results.map((r) => [
       r.variable, String(r.scored), String(r.changed),
       r.with ? `${pct(r.without!.hit)} → ${pct(r.with.hit)}` : '–',

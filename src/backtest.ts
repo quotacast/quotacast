@@ -1,4 +1,5 @@
 // Chạy thử dự báo trên lịch sử cũ. Chỉ làm việc với con số. Phương pháp: docs/phuong-phap.md.
+import { isBenchName } from './bench.ts';
 import { priceOf, type Price } from './pricing.ts';
 import type { Signals } from './signals.ts';
 import type { Compaction, Report } from './types.ts';
@@ -41,11 +42,12 @@ export interface Center { usd: number; c0: number; n: number; naiveN: number }
 
 export interface Row { item: Item; a: Range | null; b: Range | null; center: Center | null }
 
-export function buildItems(report: Report): { items: Item[]; skipped: { unpriced: number; noMainStep: number } } {
+export function buildItems(report: Report, options: { includeBench?: boolean } = {}): { items: Item[]; skipped: { unpriced: number; noMainStep: number; bench: number } } {
   const items: Item[] = [];
-  const skipped = { unpriced: 0, noMainStep: 0 };
+  const skipped = { unpriced: 0, noMainStep: 0, bench: 0 };
   for (const p of report.projects) {
     for (const c of p.commands) {
+      if (!options.includeBench && (c.bench || isBenchName(p.key) || isBenchName(c.sessionId))) { skipped.bench++; continue; }
       if (c.totals.unpricedTurns > 0) { skipped.unpriced++; continue; }
       const first = c.steps[0], last = c.steps[c.steps.length - 1];
       if (!first || !last) { skipped.noMainStep++; continue; }

@@ -3,6 +3,7 @@
 import { appendFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { batteryDue, bigCommand, isBloated, promptHash, spentSince } from './alerts.ts';
+import { isBenchEnv, isBenchName } from './bench.ts';
 import { readConfig, type Config } from './config.ts';
 import { controlLine, runControl } from './control.ts';
 import { compactOutlook, forecast, startOf, type Before, type CompactOutlook, type Forecast } from './forecast.ts';
@@ -43,6 +44,8 @@ export interface Mark {
   forecast: Forecast | null;
   lo?: number;
   hi?: number;
+  /** Mốc ghi trong phiên bài test (bench); mặc định bị loại khi chấm dự báo thật. */
+  bench?: boolean;
 }
 
 export interface SessionState {
@@ -172,9 +175,14 @@ async function onPrompt(input: HookInput, ctx: Context): Promise<HookOutput | nu
   const compacted = newCompaction(loaded.data, session, state.compactTold);
   const previous = latestOf(loaded.data, session);
   const due = loaded.config.nhac_nhan && (loaded.config.nhac_moi_lenh || !!compacted || (!!previous && !draftLabel(previous.labels)));
-  const mark: Mark = { time: now, session, forecast: f, ...(used !== undefined && { used }), ...(lo !== undefined && { lo }), ...(hi !== undefined && { hi }) };
-  const { done: _done, ...kept } = rest;
   const safePath = safeTranscript(input.transcript_path, ctx.projectsDir ?? defaultProjectsDir());
+  const isBench = isBenchEnv() || isBenchName(session) || (!!safePath && isBenchName(path.basename(path.dirname(safePath))));
+  const mark: Mark = {
+    time: now, session, forecast: f,
+    ...(used !== undefined && { used }), ...(lo !== undefined && { lo }), ...(hi !== undefined && { hi }),
+    ...(isBench && { bench: true }),
+  };
+  const { done: _done, ...kept } = rest;
   await writeJson(stateFile(ctx.store, session), { ...kept, ...(safePath && { transcript: safePath }), ...(compacted && { compactTold: compacted }), mark });
   await mkdir(ctx.store, { recursive: true });
   await appendFile(path.join(ctx.store, 'moc.jsonl'), `${JSON.stringify(mark)}\n`, 'utf8');

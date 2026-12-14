@@ -41,6 +41,8 @@ const HELP = `token-forecast: bảng chi phí token từ lịch sử Claude Code
   hook               dùng làm hook của Claude Code (đọc JSON từ đầu vào)
 
   --dir <thư mục>    thư mục "projects" cần đọc
+  --bench            gắn thẻ phiên bài test (hoặc QUOTACAST_BENCH=1) để tách khỏi lịch sử thật
+  --gom-bench        tính gộp cả dữ liệu bài test khi chạy bien-so / du-bao-thu / du-bao-moi
   --so <n>           số lệnh gần nhất cần hiện (mặc định 20, 0 = tất cả)
   --kho <thư mục>    nơi lưu số hạn mức (mặc định ~/.token-forecast)`;
 
@@ -79,8 +81,10 @@ async function recordLimits(store: string): Promise<number> {
 async function main(): Promise<number> {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { dir: { type: 'string' }, so: { type: 'string' }, kho: { type: 'string' }, tu: { type: 'string' }, den: { type: 'string' }, truoc: { type: 'string' }, 'khong-hieu-chinh': { type: 'boolean' }, help: { type: 'boolean' } },
+    options: { dir: { type: 'string' }, bench: { type: 'boolean' }, 'gom-bench': { type: 'boolean' }, so: { type: 'string' }, kho: { type: 'string' }, tu: { type: 'string' }, den: { type: 'string' }, truoc: { type: 'string' }, 'khong-hieu-chinh': { type: 'boolean' }, help: { type: 'boolean' } },
   });
+  if (values.bench) process.env.QUOTACAST_BENCH = '1';
+  const includeBench = values['gom-bench'] === true;
   const [typed = 'du-an', name] = positionals;
   // Tên tiếng Việt cũ là tên phụ (thanh trạng thái chung vẫn gọi "ghi-han-muc").
   const command = Object.hasOwn(ALIASES, typed) ? ALIASES[typed]! : typed;
@@ -129,7 +133,7 @@ async function main(): Promise<number> {
 
   if (command === 'bien-so') {
     if (values['khong-hieu-chinh']) tuning.calibrate = false;
-    console.log(experimentText(await loadDataset(store), await readMarks(store), values.tu ?? NEW_SINCE, values.den));
+    console.log(experimentText(await loadDataset(store), await readMarks(store), values.tu ?? NEW_SINCE, values.den, includeBench));
     return 0;
   }
 
@@ -146,9 +150,9 @@ async function main(): Promise<number> {
   }
 
   if (command === 'du-bao-thu') {
-    const { items, skipped } = buildItems(report);
+    const { items, skipped } = buildItems(report, { includeBench });
     console.log(backtestReport(items, runBacktest(items, report.compactions), skipped, await readSamples(store)));
-  } else if (command === 'du-bao-moi') console.log(comparisonText(compare(report, values.tu)));
+  } else if (command === 'du-bao-moi') console.log(comparisonText(compare(report, values.tu, includeBench)));
   else if (command === 'quy-doi') console.log(quotaReport(convert(await readSamples(store), report.timeline)));
   else if (command === 'du-an') console.log(projectTable(report));
   else if (command === 'mo-hinh') console.log(modelTable(report));

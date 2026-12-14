@@ -1,10 +1,34 @@
 # quotacast
 
-> Know roughly how much of your AI usage limit a command will use **before** it runs, and keep control while the agent works. Built for Claude Code. Everything runs on your machine.
+> **100% local. Zero network code.** Everything runs on your machine — prompts, code, and outputs are never stored or sent anywhere. There are **0 lines of network code in `src/`**, verified automatically by [test/labels.test.ts](test/labels.test.ts#L213-L218) on every `npm test` run.
 
-Status: **v0.1, early prototype.** The forecasts are wide ranges, not exact numbers. See [Accuracy](#accuracy-real-numbers-including-the-bad-ones) before you trust it.
+Know roughly how much of your Claude Code 5-hour limit a command will use **before** it runs, and keep control while the agent works. Early prototype (**v0.1**) — forecasts are wide ranges, not exact prices ([accuracy numbers](#accuracy-real-numbers-including-the-bad-ones)). · [Tiếng Việt](README.vi.md)
 
-Vietnamese version: [README.vi.md](README.vi.md)
+## Quick Install (< 1 minute)
+
+Requires **Node.js 22.18+** (runs straight from TypeScript source — no build step, zero runtime dependencies).
+
+Install as a Claude Code plugin (sets up hooks and `/tf` commands automatically — no `settings.json` edits needed):
+
+```bash
+claude plugin marketplace add quotacast/quotacast
+claude plugin install quotacast@quotacast
+```
+
+**Optional — live status line & 5-hour `%` limit tracking** (Claude Code plugins cannot configure `statusLine` automatically; add one line to `~/.claude/settings.json` pointing to your clone or installed plugin directory):
+
+```json
+"statusLine": { "type": "command", "command": "node <path-to-quotacast>/src/cli.ts log-quota" }
+```
+
+**Uninstall:**
+
+```bash
+claude plugin uninstall quotacast
+claude plugin marketplace remove quotacast
+```
+
+> Tested on Windows. macOS and Linux path handling is covered by unit tests, but **not yet verified on a real macOS or Linux machine.**
 
 ## What it does
 
@@ -14,32 +38,6 @@ Vietnamese version: [README.vi.md](README.vi.md)
 - **Warnings.** "Remaining limit may not be enough" is always on. Low-battery notices at 20% and 10% left.
 - **Cost report.** `node src/cli.ts du-an` and `lenh <project>` print the cost per project and per command from Claude Code's own history (read-only).
 - **Its own cost.** `/tf overhead` reports what the tool itself costs you over the last 7 days. Goal: under 1% of project cost.
-
-## Install
-
-Requires Node.js 22.18 or newer. Works from source, no build step, no runtime dependencies.
-
-As a Claude Code plugin (hooks and the `/tf` command are installed for you, you do not edit `settings.json`):
-
-```
-claude plugin marketplace add quotacast/quotacast
-claude plugin install quotacast@quotacast
-```
-
-Remove it:
-
-```
-claude plugin uninstall quotacast
-claude plugin marketplace remove quotacast
-```
-
-The status line is the one thing a plugin cannot set for you. To get it, add this to your own `settings.json`:
-
-```json
-"statusLine": { "type": "command", "command": "node <path-to-this-project>/src/cli.ts log-quota" }
-```
-
-Tested on Windows. macOS and Linux: path handling is covered by tests, but **it has not been run on a real macOS or Linux machine yet.**
 
 ## What it stores, and what it sends
 

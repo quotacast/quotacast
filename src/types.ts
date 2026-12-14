@@ -82,6 +82,8 @@ export interface Command {
   /** Thời gian chạy Claude Code tự ghi (0 nếu không có). */
   durationMs: number;
   env?: ToolEnv;
+  /** Đánh dấu lệnh thuộc phiên bài test (bench), mặc định không đưa vào lịch sử học dự báo. */
+  bench?: boolean;
 }
 
 /** Một lần nén ngữ cảnh. */

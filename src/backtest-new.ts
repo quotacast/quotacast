@@ -1,5 +1,6 @@
 // Chạy thử cách dự báo mới trên lịch sử cũ, cạnh cách A và cách B của Việc 4 trên CÙNG các lệnh.
 import { buildItems, runBacktest, score, type Range, type Row, type Score } from './backtest.ts';
+import { isBenchRecord } from './bench.ts';
 import { forecast, running, startOf, type Forecast } from './forecast.ts';
 import { table } from './format.ts';
 import { digests, type CommandRecord } from './records.ts';
@@ -29,11 +30,11 @@ const rangeOf = (f: Forecast | null): Range | null => (f?.status === 'ok' && f.l
 
 export interface Comparison { rows: number; all: [string, Score][]; during: [string, Score][]; halves: [string, Score][] }
 
-/** `since`: chỉ chấm các lệnh bắt đầu sau mốc này (vẫn học từ mọi lệnh trước đó). */
-export function compare(report: Report, since = ''): Comparison {
-  const { items } = buildItems(report);
+/** `since`: chỉ chấm các lệnh bắt đầu sau mốc này (vẫn học từ mọi lệnh trước đó). Mặc định loại dữ liệu bài test (bench). */
+export function compare(report: Report, since = '', includeBench = false): Comparison {
+  const { items } = buildItems(report, { includeBench });
   const old = new Map(runBacktest(items, report.compactions).map((r) => [`${r.item.session} ${r.item.start}`, r]));
-  const records = digests(report).flatMap((d) => d.records).filter((r) => !r.unpriced);
+  const records = digests(report).flatMap((d) => d.records).filter((r) => !r.unpriced && (includeBench || !isBenchRecord(r)));
   const joined: { row: Row; fresh: Range; during: Range | null }[] = [];
   for (const n of runNew(records, report.compactions)) {
     const row = old.get(`${n.record.session} ${n.record.start}`);

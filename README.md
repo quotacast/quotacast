@@ -8,22 +8,28 @@ Know roughly how much of your Claude Code 5-hour limit a command will use **befo
 
 Requires **Node.js 22.18+** (runs straight from TypeScript source — no build step, zero runtime dependencies).
 
-Install as a Claude Code plugin (sets up hooks and `/tf` commands automatically — no `settings.json` edits needed):
+1. Install as a Claude Code plugin (sets up hooks and `/tf` commands automatically):
 
 ```bash
 claude plugin marketplace add quotacast/quotacast
 claude plugin install quotacast@quotacast
 ```
 
-**Optional — live status line & 5-hour `%` limit tracking** (Claude Code plugins cannot configure `statusLine` automatically; add one line to `~/.claude/settings.json` pointing to your clone or installed plugin directory):
+2. Enable the live status line & 5-hour `%` limit tracking inside Claude Code:
 
-```json
-"statusLine": { "type": "command", "command": "node <path-to-quotacast>/src/cli.ts log-quota" }
+```text
+/tf setup-statusline
 ```
 
-**Uninstall:**
+This automatically fills in the installed path in `~/.claude/settings.json` and **never overwrites** an existing `statusLine` from another tool. *(If you use a custom status line, add `"statusLine": { "type": "command", "command": "node \"<path-to-quotacast>/src/cli.ts\" log-quota" }` manually.)*
+
+**Uninstall** (run `/tf remove-statusline` first so Claude Code stops calling the plugin after removal):
 
 ```bash
+# 1. Inside Claude Code:
+/tf remove-statusline
+
+# 2. In your terminal:
 claude plugin uninstall quotacast
 claude plugin marketplace remove quotacast
 ```
@@ -61,6 +67,8 @@ Type in Claude Code (the line must stand alone), or run `node src/cli.ts <comman
 | Command | Does |
 |---|---|
 | `/tf dont-ask on` / `off` | Stop / resume asking before commands that may exceed what is left |
+| `/tf setup-statusline` | Add or update quotacast's `statusLine` in `~/.claude/settings.json` (never overwrites other tools) |
+| `/tf remove-statusline` | Remove quotacast's `statusLine` from `~/.claude/settings.json` |
 | `/tf config` | Show settings |
 | `/tf config big-command=0.25` | Warning threshold for big commands |
 | `/tf config language=vi` | Message language (`en` default, or `vi`) |

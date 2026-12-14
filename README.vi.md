@@ -8,22 +8,28 @@ Biết trước khoảng chừng một lệnh Claude Code sẽ tiêu bao nhiêu 
 
 Cần **Node.js 22.18+** (chạy thẳng từ mã nguồn TypeScript — không cần bước build, 0 thư viện chạy kèm).
 
-Cài dạng plugin Claude Code (tự động cài hook và lệnh `/tf`, không cần sửa `settings.json`):
+1. Cài dạng plugin Claude Code (tự động cài hook và lệnh `/tf`):
 
 ```bash
 claude plugin marketplace add quotacast/quotacast
 claude plugin install quotacast@quotacast
 ```
 
-**Tùy chọn — thanh trạng thái trực tiếp & đo `%` hạn mức 5 giờ** (plugin Claude Code không thể tự đặt `statusLine`; thêm 1 dòng vào `~/.claude/settings.json` trỏ tới thư mục clone hoặc thư mục plugin đã cài):
+2. Bật thanh trạng thái trực tiếp & đo `%` hạn mức 5 giờ ngay trong Claude Code:
 
-```json
-"statusLine": { "type": "command", "command": "node <đường-dẫn-quotacast>/src/cli.ts log-quota" }
+```text
+/tf setup-statusline
 ```
 
-**Gỡ cài đặt:**
+Lệnh này tự điền đúng đường dẫn plugin vào `~/.claude/settings.json` và **tuyệt đối không ghi đè** nếu máy bạn đã có sẵn `statusLine` của công cụ khác. *(Nếu bạn dùng statusLine tùy biến, có thể tự dán tay `"statusLine": { "type": "command", "command": "node \"<đường-dẫn-quotacast>/src/cli.ts\" log-quota" }`.)*
+
+**Gỡ cài đặt** (chạy `/tf remove-statusline` trước khi gỡ plugin để tránh lỗi chạy ngầm):
 
 ```bash
+# 1. Trong Claude Code:
+/tf remove-statusline
+
+# 2. Trong terminal:
 claude plugin uninstall quotacast
 claude plugin marketplace remove quotacast
 ```
@@ -61,6 +67,8 @@ Gõ trong Claude Code (dòng phải đứng một mình), hoặc chạy `node sr
 | Lệnh | Tác dụng |
 |---|---|
 | `/tf dont-ask on` / `off` | Thôi hỏi / hỏi lại trước lệnh có thể vượt phần còn lại |
+| `/tf setup-statusline` | Tự thêm hoặc cập nhật `statusLine` của quotacast trong `~/.claude/settings.json` (không ghi đè công cụ khác) |
+| `/tf remove-statusline` | Gỡ `statusLine` của quotacast khỏi `~/.claude/settings.json` |
 | `/tf config` | Xem cấu hình |
 | `/tf config big-command=0.25` | Ngưỡng cảnh báo lệnh lớn |
 | `/tf config language=vi` | Ngôn ngữ lời báo (mặc định `en`, hỗ trợ `vi`) |

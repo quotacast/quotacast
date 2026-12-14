@@ -62,11 +62,11 @@ AI thông minh hơn giúp giảm lỗi cú pháp lặp lại, nhưng không làm
 | Đo `%` hạn mức thật | **Đã xong** (qua `rate_limits` của statusLine) | **Đã xong** (pipe `agy usage --json` vào `log-quota`, lưu riêng) |
 | Quy đổi token → `%` hạn mức | **Đã xong** (`src/percent.ts`, `%` số nguyên) | **Đã xong** (`src/antigravity-status.ts`, `remaining_fraction` số thực) |
 | Dự báo khoảng trước khi chạy (`C₀`, `lang`, `widening`) | **Đã xong** (`src/forecast.ts`, `src/hooks.ts`) | **Đã xong** (`src/antigravity-status.ts`, `statusline`) |
-| Thanh trạng thái 1 dòng & cảnh báo `⚠` | **Đã xong** (tích hợp trực tiếp statusLine) | **Đang thử nghiệm** (CLI `statusline` xong; hook UI chờ vá `user_markdown`) |
+| Thanh trạng thái 1 dòng & cảnh báo `⚠` | **Đã xong** (tích hợp statusLine, cài/gỡ 1 lệnh qua `/tf setup-statusline` & `/tf remove-statusline`) | **Đang thử nghiệm** (CLI `statusline` xong; hook UI chờ vá `user_markdown`) |
 | Cập nhật trong lúc chạy (`running`) & báo phình | **Đã xong** (`src/statusline.ts`, `PostToolBatch`) | **Đã xong phần lõi** (`running()` + `isBloated` dùng chung trong `src/antigravity-status.ts`, `transcript.jsonl` flush từng bước; UI thời gian thực chờ thanh trạng thái/vá `user_markdown`) |
 | Chặn lệnh vượt phần còn lại & lệnh `/tf` cục bộ | **Đã xong** (`src/hooks.ts`, `src/control.ts`) | **Chưa làm** |
 | Tách dữ liệu bài test (`bench`) khỏi lịch sử thật | **Đã xong** (`src/bench.ts`, `--bench`, `QUOTACAST_BENCH=1`) | **Đã xong** (`src/bench.ts`, `.quotacast-bench`, `--bench`) |
-| Đóng gói plugin cài 1 lệnh | **Đang thử nghiệm** (đã kiểm `--plugin-dir`, chưa test macOS/Linux) | **Chưa làm** |
+| Đóng gói plugin cài 1 lệnh | **Đã kiểm thử thực tế trên Windows** (cài trực tiếp từ GitHub: `marketplace add`, `install`, `setup-statusline`, `remove-statusline`; chưa test máy macOS/Linux thật) | **Chưa làm** |
 
 ## 5. Kết quả đo thực tế & giới hạn cần biết
 
@@ -95,7 +95,7 @@ Mọi con số dưới đây là số đo thật trên **1 người dùng, 1 má
 
 - **Sprint 1 (`v0.1.0`, nhánh `main` — đã xong):** đo hạn mức thật Claude Code, dự báo khoảng trước và trong khi chạy, cảnh báo lệnh lớn/pin yếu, chi phí công cụ `< 1%`, đóng gói plugin, 79 unit test.
 - **Sprint 2 (`v0.2`, nhánh hiện tại — đang làm):**
-  - *Đã xong:* hỗ trợ đầy đủ `--provider antigravity` (đọc `transcript.jsonl`, burn rate, nhận hạn mức số thực từ `agy usage --json` qua `stdin`, quy đổi token → `%`, đồng bộ `C₀ / lang / widening`, thanh trạng thái 1 dòng, và phần lõi Nhịp 2 `running()` + `isBloated` dùng chung với Claude Code), đồng bộ mặc định tiếng Anh (`en`) từ `main`, cơ chế tài liệu tự đồng bộ, tách dữ liệu bài test (`bench`) khỏi lịch sử học dự báo cho cả hai nền tảng, nâng cấp `widening` bất đối xứng `{ lo, hi }` dùng chung, và khóa mốc chấm mù tại `8e7a61b` (`2026-12-13T21:33:16Z`).
+  - *Đã xong:* hỗ trợ đầy đủ `--provider antigravity` (đọc `transcript.jsonl`, burn rate, nhận hạn mức số thực từ `agy usage --json` qua `stdin`, quy đổi token → `%`, đồng bộ `C₀ / lang / widening`, thanh trạng thái 1 dòng + xử lý hết hạn cửa sổ, và phần lõi Nhịp 2 `running()` + `isBloated` dùng chung với Claude Code), bổ sung `/tf setup-statusline` & `/tf remove-statusline` (tự cấu hình `settings.json` không ghi đè công cụ khác), chuẩn hóa CLI `--help`/thông báo lỗi song ngữ `en` (mặc định) / `vi`, dọn tiền tố hiển thị `[token-forecast]` → `[quotacast]`, cập nhật hướng dẫn Antigravity CLI vào `README.md`/`README.vi.md`, cơ chế tài liệu tự đồng bộ, tách dữ liệu bài test (`bench`) khỏi lịch sử học dự báo cho cả hai nền tảng, nâng cấp `widening` bất đối xứng `{ lo, hi }` dùng chung, khóa mốc chấm mù tại `8e7a61b` (`2026-12-13T21:33:16Z`) và nâng lên **116 unit test**.
   - *Ưu tiên tiếp theo (Trụ 1):* thu gom và **đo mù trên `≥ 20` lệnh làm việc thật mới phát sinh sau mốc `8e7a61b`** để kiểm chứng mục tiêu **`75–80%+`** (không đánh giá kết luận trên 18 lệnh đã thấy); xem xét cải thiện độ trúng Nhịp 2 của Antigravity (khi dùng chung `running()` nguyên bản độ rộng rút xuống `3,3×` nhưng độ trúng còn `58,8%`); kiểm chứng biến kiểu tương tác & nhóm cha; sau khi đạt mốc thì đưa lên GitHub cho 5–10 dev thử nghiệm thực tế.
 - **Dài hạn:** gắn hiển thị Nhịp 2 thời gian thực cho Antigravity khi IDE hỗ trợ thanh trạng thái hoặc vá lỗi `user_markdown`, triển khai Policy Guardrails & Dashboard Avoidable Waste cho B2B (chỉ sau khi Trụ 1 đạt ổn định `75–80%+`), và kích hoạt telemetry opt-in sau rà soát pháp lý.
 

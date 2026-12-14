@@ -23,8 +23,9 @@ export function defaultSettingsFile(): string {
   return path.join(process.env.CLAUDE_CONFIG_DIR || path.join(homedir(), '.claude'), 'settings.json');
 }
 
-export function defaultCliPath(): string {
-  return fileURLToPath(new URL('./cli.ts', import.meta.url));
+export function defaultCliPath(moduleUrl = import.meta.url): string {
+  const target = moduleUrl.endsWith('.js') ? './cli.js' : './cli.ts';
+  return fileURLToPath(new URL(target, moduleUrl));
 }
 
 /** Tạo chuỗi lệnh an toàn cho Windows, macOS và Linux (bọc ngoặc kép cho đường dẫn có khoảng trắng). */

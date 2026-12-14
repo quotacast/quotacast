@@ -9,6 +9,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { measureReal, projectDirName, realText } from './overhead-real.ts';
 import { ruleSection } from './overhead.ts';
+import { removeStatusLine, setupStatusLine, type StatusLineOptions } from './setup-statusline.ts';
 
 /** Tên tiếng Anh → tên lưu trong file cấu hình. Tên tiếng Việt vẫn dùng được. */
 export const KEYS: Record<string, keyof Config> = {
@@ -72,11 +73,11 @@ async function setValue(store: string, change: string): Promise<keyof Config | n
 
 export function help(lang: Config['ngon_ngu']): string {
   return lang === 'vi'
-    ? 'Lệnh: dont-ask on|off · config · config <khóa>=<giá trị> (ví dụ big-command=0.25) · labels · quota · overhead [số ngày] · telemetry show|reset-id'
-    : 'Commands: dont-ask on|off · config · config <key>=<value> (e.g. big-command=0.25) · labels · quota · overhead [days] · telemetry show|reset-id';
+    ? 'Lệnh: dont-ask on|off · config · config <khóa>=<giá trị> (ví dụ big-command=0.25) · labels · quota · overhead [số ngày] · setup-statusline · remove-statusline · telemetry show|reset-id'
+    : 'Commands: dont-ask on|off · config · config <key>=<value> (e.g. big-command=0.25) · labels · quota · overhead [days] · setup-statusline · remove-statusline · telemetry show|reset-id';
 }
 
-export async function runControl(words: string[], store: string, now: Date): Promise<Result> {
+export async function runControl(words: string[], store: string, now: Date, options: StatusLineOptions = {}): Promise<Result> {
   const [first = '', ...rest] = words;
   const command = Object.hasOwn(ALIASES, first) ? ALIASES[first]! : first;
   let config = await readConfig(store);
@@ -132,6 +133,8 @@ export async function runControl(words: string[], store: string, now: Date): Pro
     return { ok: true, text: realText(await measureReal(path.join(defaultProjectsDir(), projectDirName(cwd)), since, rule), config.ngon_ngu) };
   }
   if (command === 'quota') return { ok: true, text: limitReport(await readSamples(store), now, config.ngon_ngu) };
+  if (command === 'setup-statusline') return rest.length ? invalid() : setupStatusLine(config.ngon_ngu, options);
+  if (command === 'remove-statusline') return rest.length ? invalid() : removeStatusLine(config.ngon_ngu, options);
   return invalid();
 }
 

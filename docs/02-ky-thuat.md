@@ -42,6 +42,7 @@ Mã nguồn viết bằng TypeScript thuần chuẩn ESM (`erasableSyntaxOnly`, 
 | `privacy.ts` | Dữ liệu sẽ gửi đi SAU NÀY phải qua file này. Hiện chưa có chỗ nào gửi gì lên mạng. |
 | `quota.ts` | Thử quy đổi chi phí sang % hạn mức 5 giờ, và kiểm tra cảnh báo kịp. Chỉ làm việc với con số. |
 | `records.ts` | Bản ghi lệnh: chỉ gồm mã, mốc giờ và con số. 4 loại token giữ riêng cho từng bước và từng lệnh. |
+| `setup-statusline.ts` | Cài hoặc gỡ cấu hình statusLine của quotacast trong ~/.claude/settings.json. |
 | `signals.ts` | Tín hiệu từ lời giao việc. Quy tắc riêng tư: đọc trong bộ nhớ, chỉ trả về CON SỐ và có/không. |
 | `statusline.ts` | Dòng trên thanh trạng thái, ba trạng thái: đang chờ người dùng gõ (dự báo lệnh tới), cảnh báo (⚠, đổi màu), đang chạy (khoảng dự báo của lệnh đang chạy). Thật ngắn. |
 | `store.ts` | Kho của token-forecast trên máy (mặc định ~/.token-forecast). Chỉ chứa mã và con số. |
@@ -140,6 +141,8 @@ chi phí ≈ giá_đọc_đệm × (N × C₀ + Δ × N(N − 1) / 2)
 | `chi-phi-cong-cu` | ước tính công cụ tự tốn bao nhiêu (đọc CLAUDE.md ở thư mục hiện tại) --truoc <file CLAUDE.md cũ> để so với cách cũ |
 | `dont-ask on\|off` | tắt hoặc bật việc hỏi trước khi chạy lệnh vượt phần còn lại |
 | `config [k=v]` | xem hoặc đổi cấu hình, ví dụ big-command=0.25 (tên phụ: cau-hinh) |
+| `setup-statusline` | tự thêm statusLine của quotacast vào ~/.claude/settings.json |
+| `remove-statusline` | gỡ statusLine của quotacast khỏi ~/.claude/settings.json |
 | `hook` | dùng làm hook của Claude Code (đọc JSON từ đầu vào) |
 
 #### Cờ dòng lệnh

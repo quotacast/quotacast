@@ -1,10 +1,40 @@
 # quotacast
 
-> Know roughly how much of your AI usage limit a command will use **before** it runs, and keep control while the agent works. Built for Claude Code. Everything runs on your machine.
+> **100% local. Zero network code.** Everything runs on your machine — prompts, code, and outputs are never stored or sent anywhere. There are **0 lines of network code in `src/`**, verified automatically by [test/labels.test.ts](test/labels.test.ts#L213-L218) on every `npm test` run.
 
-Status: **v0.1, early prototype.** The forecasts are wide ranges, not exact numbers. See [Accuracy](#accuracy-real-numbers-including-the-bad-ones) before you trust it.
+Know roughly how much of your Claude Code 5-hour limit a command will use **before** it runs, and keep control while the agent works. Early prototype (**v0.1**) — forecasts are wide ranges, not exact prices ([accuracy numbers](#accuracy-real-numbers-including-the-bad-ones)). · [Tiếng Việt](README.vi.md)
 
-Vietnamese version: [README.vi.md](README.vi.md)
+## Quick Install (< 1 minute)
+
+Requires **Node.js 22.18+** (runs straight from TypeScript source — no build step, zero runtime dependencies).
+
+1. Install as a Claude Code plugin (sets up hooks and `/tf` commands automatically):
+
+```bash
+claude plugin marketplace add quotacast/quotacast
+claude plugin install quotacast@quotacast
+```
+
+2. Enable the live status line & 5-hour `%` limit tracking inside Claude Code:
+
+```text
+/tf setup-statusline
+```
+
+This automatically fills in the installed path in `~/.claude/settings.json` and **never overwrites** an existing `statusLine` from another tool. Restart your Claude Code session if the status line does not appear right away. *(If you use a custom status line, add `"statusLine": { "type": "command", "command": "node \"<path-to-quotacast>/src/cli.ts\" log-quota" }` manually.)*
+
+**Uninstall** (run `/tf remove-statusline` first so Claude Code stops calling the plugin after removal):
+
+```bash
+# 1. Inside Claude Code:
+/tf remove-statusline
+
+# 2. In your terminal:
+claude plugin uninstall quotacast
+claude plugin marketplace remove quotacast
+```
+
+> End-to-end install from GitHub (`marketplace add`, `install`, `setup-statusline`, `remove-statusline`) has been verified on Windows. macOS and Linux path handling is covered by unit tests, but **not yet verified on a real macOS or Linux machine.**
 
 ## What it does
 
@@ -14,32 +44,6 @@ Vietnamese version: [README.vi.md](README.vi.md)
 - **Warnings.** "Remaining limit may not be enough" is always on. Low-battery notices at 20% and 10% left.
 - **Cost report.** `node src/cli.ts du-an` and `lenh <project>` print the cost per project and per command from Claude Code's own history (read-only).
 - **Its own cost.** `/tf overhead` reports what the tool itself costs you over the last 7 days. Goal: under 1% of project cost.
-
-## Install
-
-Requires Node.js 22.18 or newer. Works from source, no build step, no runtime dependencies.
-
-As a Claude Code plugin (hooks and the `/tf` command are installed for you, you do not edit `settings.json`):
-
-```
-claude plugin marketplace add quotacast/quotacast
-claude plugin install quotacast@quotacast
-```
-
-Remove it:
-
-```
-claude plugin uninstall quotacast
-claude plugin marketplace remove quotacast
-```
-
-The status line is the one thing a plugin cannot set for you. To get it, add this to your own `settings.json`:
-
-```json
-"statusLine": { "type": "command", "command": "node <path-to-this-project>/src/cli.ts log-quota" }
-```
-
-Tested on Windows. macOS and Linux: path handling is covered by tests, but **it has not been run on a real macOS or Linux machine yet.**
 
 ## What it stores, and what it sends
 
@@ -63,6 +67,8 @@ Type in Claude Code (the line must stand alone), or run `node src/cli.ts <comman
 | Command | Does |
 |---|---|
 | `/tf dont-ask on` / `off` | Stop / resume asking before commands that may exceed what is left |
+| `/tf setup-statusline` | Add or update quotacast's `statusLine` in `~/.claude/settings.json` (never overwrites other tools) |
+| `/tf remove-statusline` | Remove quotacast's `statusLine` from `~/.claude/settings.json` |
 | `/tf config` | Show settings |
 | `/tf config big-command=0.25` | Warning threshold for big commands |
 | `/tf config language=vi` | Message language (`en` default, or `vi`) |
@@ -117,7 +123,7 @@ A benchmark with the tool installed (10 fixed tasks, run non-interactively) pass
 - Claude Code only. Subagent work is not forecast separately.
 - Dollar figures are the public API price, **not** what your plan charges. Your plan's real limit is only seen as whole-number percents.
 - The % of limit is read from the status line data, so it needs the status line set up. In `claude -p` (non-interactive) mode there is no status line and so no new % samples.
-- Plugin install was validated and loaded with `--plugin-dir`; a full `plugin install` from a public repo has not been tried yet.
+- End-to-end plugin install from GitHub (`marketplace add`, `install`, `setup-statusline`, `remove-statusline`) has been verified on Windows; macOS and Linux path handling is unit-tested but not yet run on a real macOS/Linux machine.
 
 ## Development
 

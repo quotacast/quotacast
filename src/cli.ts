@@ -44,6 +44,8 @@ const HELP = `token-forecast: bảng chi phí token từ lịch sử Claude Code
                      --truoc <file CLAUDE.md cũ> để so với cách cũ
   dont-ask on|off    tắt hoặc bật việc hỏi trước khi chạy lệnh vượt phần còn lại
   config [k=v]       xem hoặc đổi cấu hình, ví dụ big-command=0.25 (tên phụ: cau-hinh)
+  setup-statusline   tự thêm statusLine của quotacast vào ~/.claude/settings.json
+  remove-statusline  gỡ statusLine của quotacast khỏi ~/.claude/settings.json
   hook               dùng làm hook của Claude Code (đọc JSON từ đầu vào)
 
   --provider <tên>       nguồn dữ liệu: claude (mặc định) hoặc antigravity
@@ -139,7 +141,7 @@ async function main(): Promise<number> {
     return 1;
   }
   const provider: Provider = rawProvider;
-  if (!['du-an', 'lenh', 'mo-hinh', 'quota', 'log-quota', 'statusline', 'dont-ask', 'config', 'labels', 'du-bao-thu', 'du-bao-moi', 'quy-doi', 'hoc', 'so-do', 'hook', 'chi-phi-cong-cu', 'overhead', 'bien-so', 'telemetry'].includes(command) || !Number.isInteger(limit) || limit < 0 ||
+  if (!['du-an', 'lenh', 'mo-hinh', 'quota', 'log-quota', 'statusline', 'setup-statusline', 'remove-statusline', 'dont-ask', 'config', 'labels', 'du-bao-thu', 'du-bao-moi', 'quy-doi', 'hoc', 'so-do', 'hook', 'chi-phi-cong-cu', 'overhead', 'bien-so', 'telemetry'].includes(command) || !Number.isInteger(limit) || limit < 0 ||
       (command === 'lenh' && !name)) {
     console.error(HELP);
     return 1;
@@ -170,7 +172,7 @@ async function main(): Promise<number> {
   }
 
   if (command === 'hook') return runHook(store);
-  if (['quota', 'dont-ask', 'config', 'labels', 'telemetry', 'overhead'].includes(command)) {
+  if (['quota', 'dont-ask', 'config', 'labels', 'telemetry', 'overhead', 'setup-statusline', 'remove-statusline'].includes(command)) {
     const extra = command === 'telemetry' && positionals[1] === 'show' ? [String(limit || 1_000_000)] : [];
     const result = await runControl([command, ...positionals.slice(1), ...extra], store, new Date());
     (result.ok ? console.log : console.error)(result.text);

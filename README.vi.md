@@ -1,10 +1,40 @@
 # quotacast
 
-> Biết trước khoảng chừng một lệnh sẽ tiêu bao nhiêu hạn mức AI, và giữ quyền kiểm soát khi agent đang làm. Làm cho Claude Code. Mọi thứ chạy trên máy bạn.
+> **100% cục bộ. Không có mã gọi mạng.** Mọi thứ chạy hoàn toàn trên máy bạn — câu lệnh, mã nguồn và kết quả không bao giờ bị lưu hay gửi ra ngoài. **0 dòng mã gọi mạng trong `src/`**, được kiểm chứng tự động bởi [test/labels.test.ts](test/labels.test.ts#L213-L218) trong mỗi lần chạy `npm test`.
 
-Tình trạng: **v0.1, bản mẫu đầu tiên.** Dự báo là một khoảng rộng, không phải con số chính xác. Đọc phần [Độ chính xác](#độ-chính-xác-số-thật-kể-cả-chỗ-chưa-tốt) trước khi tin nó.
+Biết trước khoảng chừng một lệnh Claude Code sẽ tiêu bao nhiêu phần hạn mức 5 giờ, và giữ quyền kiểm soát khi agent đang làm. Bản mẫu đầu tiên (**v0.1**) — dự báo là một khoảng rộng, không phải con số chính xác ([xem số đo thật](#độ-chính-xác-số-thật-kể-cả-chỗ-chưa-tốt)). · [English](README.md)
 
-English: [README.md](README.md)
+## Cài nhanh (< 1 phút)
+
+Cần **Node.js 22.18+** (chạy thẳng từ mã nguồn TypeScript — không cần bước build, 0 thư viện chạy kèm).
+
+1. Cài dạng plugin Claude Code (tự động cài hook và lệnh `/tf`):
+
+```bash
+claude plugin marketplace add quotacast/quotacast
+claude plugin install quotacast@quotacast
+```
+
+2. Bật thanh trạng thái trực tiếp & đo `%` hạn mức 5 giờ ngay trong Claude Code:
+
+```text
+/tf setup-statusline
+```
+
+Lệnh này tự điền đúng đường dẫn plugin vào `~/.claude/settings.json` và **tuyệt đối không ghi đè** nếu máy bạn đã có sẵn `statusLine` của công cụ khác. Hãy mở lại phiên Claude Code nếu thanh trạng thái chưa xuất hiện ngay. *(Nếu bạn dùng statusLine tùy biến, có thể tự dán tay `"statusLine": { "type": "command", "command": "node \"<đường-dẫn-quotacast>/src/cli.ts\" log-quota" }`.)*
+
+**Gỡ cài đặt** (chạy `/tf remove-statusline` trước khi gỡ plugin để tránh lỗi chạy ngầm):
+
+```bash
+# 1. Trong Claude Code:
+/tf remove-statusline
+
+# 2. Trong terminal:
+claude plugin uninstall quotacast
+claude plugin marketplace remove quotacast
+```
+
+> Luồng cài đặt trực tiếp từ GitHub công khai (`marketplace add`, `install`, `setup-statusline`, `remove-statusline`) đã được kiểm thử thực tế trên Windows. Cách xử lý đường dẫn macOS và Linux đã có unit test, nhưng **chưa kiểm chứng trên máy macOS hay Linux thật.**
 
 ## Công cụ làm gì
 
@@ -14,32 +44,6 @@ English: [README.md](README.md)
 - **Cảnh báo.** "Hạn mức còn lại có thể không đủ" luôn bật. Báo pin yếu ở 20% và 10%.
 - **Bảng chi phí.** `node src/cli.ts du-an` và `lenh <dự án>` in chi phí theo dự án và theo lệnh từ lịch sử của Claude Code (chỉ đọc).
 - **Chi phí của chính nó.** `/tf overhead` báo công cụ tự tốn bao nhiêu trong 7 ngày gần nhất. Mục tiêu: dưới 1% chi phí dự án.
-
-## Cài đặt
-
-Cần Node.js 22.18 trở lên. Chạy thẳng từ mã nguồn, không cần build, không có thư viện chạy kèm.
-
-Cài dạng plugin Claude Code (hook và lệnh `/tf` được cài hộ, bạn không phải sửa `settings.json`):
-
-```
-claude plugin marketplace add quotacast/quotacast
-claude plugin install quotacast@quotacast
-```
-
-Gỡ:
-
-```
-claude plugin uninstall quotacast
-claude plugin marketplace remove quotacast
-```
-
-Thanh trạng thái là thứ duy nhất plugin không đặt hộ được. Muốn có, thêm vào `settings.json` của bạn:
-
-```json
-"statusLine": { "type": "command", "command": "node <đường-dẫn-dự-án>/src/cli.ts log-quota" }
-```
-
-Đã thử trên Windows. macOS và Linux: có test cho cách xử lý đường dẫn, nhưng **chưa chạy trên máy macOS hay Linux thật.**
 
 ## Lưu gì trên máy, gửi gì
 
@@ -63,6 +67,8 @@ Gõ trong Claude Code (dòng phải đứng một mình), hoặc chạy `node sr
 | Lệnh | Tác dụng |
 |---|---|
 | `/tf dont-ask on` / `off` | Thôi hỏi / hỏi lại trước lệnh có thể vượt phần còn lại |
+| `/tf setup-statusline` | Tự thêm hoặc cập nhật `statusLine` của quotacast trong `~/.claude/settings.json` (không ghi đè công cụ khác) |
+| `/tf remove-statusline` | Gỡ `statusLine` của quotacast khỏi `~/.claude/settings.json` |
 | `/tf config` | Xem cấu hình |
 | `/tf config big-command=0.25` | Ngưỡng cảnh báo lệnh lớn |
 | `/tf config language=vi` | Ngôn ngữ lời báo (mặc định `en`, hỗ trợ `vi`) |
@@ -117,7 +123,7 @@ Bài test có công cụ (10 việc cố định, chạy tự động) đạt 10
 - Chỉ Claude Code. Việc của agent con không được dự báo riêng.
 - Số đô la là giá API công khai, **không phải** tiền gói của bạn. Hạn mức thật của gói chỉ thấy qua % số nguyên.
 - % hạn mức đọc từ dữ liệu thanh trạng thái, nên cần cài thanh trạng thái. Ở chế độ `claude -p` (không tương tác) không có thanh trạng thái nên không có mẫu % mới.
-- Plugin đã được kiểm và nạp thử bằng `--plugin-dir`; chưa thử `plugin install` đầy đủ từ một repo công khai.
+- Luồng cài đặt plugin trực tiếp từ GitHub công khai (`marketplace add`, `install`, `setup-statusline`, `remove-statusline`) đã được kiểm thử thực tế trên Windows; cách xử lý đường dẫn macOS và Linux đã có unit test nhưng chưa chạy trên máy macOS/Linux thật.
 
 ## Phát triển
 

@@ -21,7 +21,7 @@ claude plugin install quotacast@quotacast
 /tf setup-statusline
 ```
 
-This automatically fills in the installed path in `~/.claude/settings.json` and **never overwrites** an existing `statusLine` from another tool. *(If you use a custom status line, add `"statusLine": { "type": "command", "command": "node \"<path-to-quotacast>/src/cli.ts\" log-quota" }` manually.)*
+This automatically fills in the installed path in `~/.claude/settings.json` and **never overwrites** an existing `statusLine` from another tool. Restart your Claude Code session if the status line does not appear right away. *(If you use a custom status line, add `"statusLine": { "type": "command", "command": "node \"<path-to-quotacast>/src/cli.ts\" log-quota" }` manually.)*
 
 **Uninstall** (run `/tf remove-statusline` first so Claude Code stops calling the plugin after removal):
 
@@ -34,7 +34,7 @@ claude plugin uninstall quotacast
 claude plugin marketplace remove quotacast
 ```
 
-> Tested on Windows. macOS and Linux path handling is covered by unit tests, but **not yet verified on a real macOS or Linux machine.**
+> End-to-end install from GitHub (`marketplace add`, `install`, `setup-statusline`, `remove-statusline`) has been verified on Windows. macOS and Linux path handling is covered by unit tests, but **not yet verified on a real macOS or Linux machine.**
 
 ## What it does
 
@@ -123,7 +123,7 @@ A benchmark with the tool installed (10 fixed tasks, run non-interactively) pass
 - Claude Code only. Subagent work is not forecast separately.
 - Dollar figures are the public API price, **not** what your plan charges. Your plan's real limit is only seen as whole-number percents.
 - The % of limit is read from the status line data, so it needs the status line set up. In `claude -p` (non-interactive) mode there is no status line and so no new % samples.
-- Plugin install was validated and loaded with `--plugin-dir`; a full `plugin install` from a public repo has not been tried yet.
+- End-to-end plugin install from GitHub (`marketplace add`, `install`, `setup-statusline`, `remove-statusline`) has been verified on Windows; macOS and Linux path handling is unit-tested but not yet run on a real macOS/Linux machine.
 
 ## Development
 

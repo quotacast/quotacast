@@ -21,7 +21,7 @@ claude plugin install quotacast@quotacast
 /tf setup-statusline
 ```
 
-Lệnh này tự điền đúng đường dẫn plugin vào `~/.claude/settings.json` và **tuyệt đối không ghi đè** nếu máy bạn đã có sẵn `statusLine` của công cụ khác. *(Nếu bạn dùng statusLine tùy biến, có thể tự dán tay `"statusLine": { "type": "command", "command": "node \"<đường-dẫn-quotacast>/src/cli.ts\" log-quota" }`.)*
+Lệnh này tự điền đúng đường dẫn plugin vào `~/.claude/settings.json` và **tuyệt đối không ghi đè** nếu máy bạn đã có sẵn `statusLine` của công cụ khác. Hãy mở lại phiên Claude Code nếu thanh trạng thái chưa xuất hiện ngay. *(Nếu bạn dùng statusLine tùy biến, có thể tự dán tay `"statusLine": { "type": "command", "command": "node \"<đường-dẫn-quotacast>/src/cli.ts\" log-quota" }`.)*
 
 **Gỡ cài đặt** (chạy `/tf remove-statusline` trước khi gỡ plugin để tránh lỗi chạy ngầm):
 
@@ -34,7 +34,7 @@ claude plugin uninstall quotacast
 claude plugin marketplace remove quotacast
 ```
 
-> Đã thử trên Windows. Cách xử lý đường dẫn macOS và Linux đã có unit test, nhưng **chưa kiểm chứng trên máy macOS hay Linux thật.**
+> Luồng cài đặt trực tiếp từ GitHub công khai (`marketplace add`, `install`, `setup-statusline`, `remove-statusline`) đã được kiểm thử thực tế trên Windows. Cách xử lý đường dẫn macOS và Linux đã có unit test, nhưng **chưa kiểm chứng trên máy macOS hay Linux thật.**
 
 ## Công cụ làm gì
 
@@ -123,7 +123,7 @@ Bài test có công cụ (10 việc cố định, chạy tự động) đạt 10
 - Chỉ Claude Code. Việc của agent con không được dự báo riêng.
 - Số đô la là giá API công khai, **không phải** tiền gói của bạn. Hạn mức thật của gói chỉ thấy qua % số nguyên.
 - % hạn mức đọc từ dữ liệu thanh trạng thái, nên cần cài thanh trạng thái. Ở chế độ `claude -p` (không tương tác) không có thanh trạng thái nên không có mẫu % mới.
-- Plugin đã được kiểm và nạp thử bằng `--plugin-dir`; chưa thử `plugin install` đầy đủ từ một repo công khai.
+- Luồng cài đặt plugin trực tiếp từ GitHub công khai (`marketplace add`, `install`, `setup-statusline`, `remove-statusline`) đã được kiểm thử thực tế trên Windows; cách xử lý đường dẫn macOS và Linux đã có unit test nhưng chưa chạy trên máy macOS/Linux thật.
 
 ## Phát triển
 

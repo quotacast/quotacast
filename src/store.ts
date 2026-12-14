@@ -1,4 +1,4 @@
-// Kho của token-forecast trên máy (mặc định ~/.token-forecast). Chỉ chứa mã và con số.
+// Kho của quotacast trên máy (mặc định ~/.token-forecast). Chỉ chứa mã và con số.
 // Lịch sử của Claude Code chỉ được đọc.
 import { isBenchRecord } from './bench.ts';
 import { readConfig } from './config.ts';

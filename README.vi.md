@@ -107,7 +107,7 @@ node src/cli.ts quota --provider antigravity
 
 ## Những dòng tiếng Anh do Claude Code tự in
 
-Khi quotacast nói với bạn, Claude Code thêm một dòng mở đầu tiếng Anh mà công cụ không đổi được. **Đây là công cụ đang báo, không phải lỗi.** Lời của công cụ luôn bắt đầu bằng `[token-forecast]` hoặc `[tf]`.
+Khi quotacast nói với bạn, Claude Code thêm một dòng mở đầu tiếng Anh mà công cụ không đổi được. **Đây là công cụ đang báo, không phải lỗi.** Lời của công cụ luôn bắt đầu bằng `[quotacast]` hoặc `[tf]`.
 
 | Bạn thấy | Nghĩa là | Cần làm gì |
 |---|---|---|

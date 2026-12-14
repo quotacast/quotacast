@@ -141,7 +141,7 @@ async function onPrompt(input: HookInput, ctx: Context): Promise<HookOutput | nu
   if (words) {
     const result = await runControl(words, ctx.store, ctx.now);
     return {
-      decision: 'block', reason: `[token-forecast] ${result.text}`,
+      decision: 'block', reason: `[quotacast] ${result.text}`,
       hookSpecificOutput: { hookEventName: 'UserPromptSubmit', suppressOriginalPrompt: true },
     };
   }

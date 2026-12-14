@@ -45,7 +45,7 @@ Mã nguồn viết bằng TypeScript thuần chuẩn ESM (`erasableSyntaxOnly`, 
 | `setup-statusline.ts` | Cài hoặc gỡ cấu hình statusLine của quotacast trong ~/.claude/settings.json. |
 | `signals.ts` | Tín hiệu từ lời giao việc. Quy tắc riêng tư: đọc trong bộ nhớ, chỉ trả về CON SỐ và có/không. |
 | `statusline.ts` | Dòng trên thanh trạng thái, ba trạng thái: đang chờ người dùng gõ (dự báo lệnh tới), cảnh báo (⚠, đổi màu), đang chạy (khoảng dự báo của lệnh đang chạy). Thật ngắn. |
-| `store.ts` | Kho của token-forecast trên máy (mặc định ~/.token-forecast). Chỉ chứa mã và con số. |
+| `store.ts` | Kho của quotacast trên máy (mặc định ~/.token-forecast). Chỉ chứa mã và con số. |
 | `telemetry.ts` | Số liệu không nội dung (lớp 3). Đợt này CHỈ dựng và cho xem trước: không có mã nào gửi lên mạng. |
 | `types.ts` | Khai báo kiểu dữ liệu cốt lõi (`Usage`, `Totals`, `Step`, `Command`, `Project`, `Report`). |
 | `variables.ts` | Biến số biết TRƯỚC khi chạy (docs/bien-so.md, nhóm A), quy thành mã bậc để dùng làm tín hiệu dự báo. |

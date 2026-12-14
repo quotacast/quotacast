@@ -107,7 +107,7 @@ node src/cli.ts quota --provider antigravity
 
 ## About the lines Claude Code prints
 
-When quotacast talks to you, Claude Code adds an English lead-in line that the tool cannot change. **This is the tool reporting, not an error.** The tool's own text always starts with `[token-forecast]` or `[tf]`.
+When quotacast talks to you, Claude Code adds an English lead-in line that the tool cannot change. **This is the tool reporting, not an error.** The tool's own text always starts with `[quotacast]` or `[tf]`.
 
 | You see | It means | What to do |
 |---|---|---|

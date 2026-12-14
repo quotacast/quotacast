@@ -89,7 +89,7 @@ export function forecastSentence(view: View, f: Forecast, left?: number): string
   return `${approx(range)}${unit}${after(view, f, left)}${note ? ` (${note})` : ''}`;
 }
 
-const TAG = '[token-forecast]';
+const TAG = '[quotacast]';
 /** Token gọn: "235k". */
 export const thousands = (v: number) => `${Math.round(v / 1000)}k`;
 const opening = (lang: Lang, tone: Tone) => (tone === 'critical'

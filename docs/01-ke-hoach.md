@@ -2,7 +2,7 @@
 
 Tài liệu dành cho người đọc lần đầu, đối tác kỹ thuật hoặc AI agent ở phiên mới. Chi tiết công thức, kiến trúc và danh sách lệnh nằm tại [docs/02-ky-thuat.md](02-ky-thuat.md).
 
-> **Lưu ý tên gọi:** Tên sản phẩm chính thức là **`quotacast`** (mã nguồn mở Apache-2.0). Một vài định danh cũ từ bản mẫu đầu vẫn được giữ trong mã nguồn để tương thích ngược: lệnh `/tf`, thư mục lưu cục bộ `~/.token-forecast` và tiền tố thông báo `[token-forecast]`.
+> **Lưu ý tên gọi:** Tên sản phẩm chính thức là **`quotacast`** (mã nguồn mở Apache-2.0). Một vài định danh cũ từ bản mẫu đầu vẫn được giữ trong mã nguồn để tương thích ngược: lệnh `/tf`, biến môi trường `TOKEN_FORECAST_DIR` và thư mục lưu cục bộ `~/.token-forecast`.
 
 ## 1. Thông số nhanh từ mã nguồn
 

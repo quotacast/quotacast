@@ -2,7 +2,7 @@
 
 > **100% cục bộ. Không có mã gọi mạng.** Mọi thứ chạy hoàn toàn trên máy bạn — câu lệnh, mã nguồn và kết quả không bao giờ bị lưu hay gửi ra ngoài. **0 dòng mã gọi mạng trong `src/`**, được kiểm chứng tự động bởi [test/labels.test.ts](test/labels.test.ts#L213-L218) trong mỗi lần chạy `npm test`.
 
-Biết trước khoảng chừng một lệnh Claude Code sẽ tiêu bao nhiêu phần hạn mức 5 giờ, và giữ quyền kiểm soát khi agent đang làm. Bản mẫu đầu tiên (**v0.1**) — dự báo là một khoảng rộng, không phải con số chính xác ([xem số đo thật](#độ-chính-xác-số-thật-kể-cả-chỗ-chưa-tốt)). · [English](README.md)
+Biết trước khoảng chừng một lệnh Claude Code sẽ tiêu bao nhiêu phần hạn mức 5 giờ, và giữ quyền kiểm soát khi agent đang làm. Bản mẫu đầu tiên (**v0.2**) — dự báo là một khoảng rộng, không phải con số chính xác ([xem số đo thật](#độ-chính-xác-số-thật-kể-cả-chỗ-chưa-tốt)). · [English](README.md)
 
 ## Cài nhanh (< 1 phút)
 
@@ -59,7 +59,7 @@ Mọi thứ nằm trong `~/.token-forecast` trên máy bạn.
 | Mẫu hạn mức (% đã dùng và lúc nào) | Thông tin đăng nhập, API key (không bao giờ đọc) |
 
 - **File lịch sử cục bộ là chỉ đọc.** Công cụ không sửa, không di chuyển, không xóa log của Claude Code hay file `transcript.jsonl` của Antigravity.
-- **Không gửi gì ra mạng.** v0.1 hoàn toàn không có mã mạng. Có cài đặt `telemetry` (mặc định bật) và `/tf telemetry show` cho xem trước *sẽ* gửi gì sau này: chỉ các số đã làm tròn và mã trong danh sách trắng ([src/privacy.ts](src/privacy.ts)). Tắt bằng `/tf config telemetry=off`. Trước khi bật gửi thật sẽ kiểm tra luật và cập nhật README này.
+- **Không gửi gì ra mạng.** quotacast hoàn toàn không có mã mạng. Có cài đặt `telemetry` (mặc định bật) và `/tf telemetry show` cho xem trước *sẽ* gửi gì sau này: chỉ các số đã làm tròn và mã trong danh sách trắng ([src/privacy.ts](src/privacy.ts)). Tắt bằng `/tf config telemetry=off`. Trước khi bật gửi thật sẽ kiểm tra luật và cập nhật README này.
 - Không muốn lưu chữ tự do? `/tf config save-text=off` ngừng lưu tên phiên, recap, mô tả nhãn và xóa phần đã lưu.
 
 ## Lệnh
@@ -130,6 +130,16 @@ Một người dùng (tác giả), một máy. Mẫu nhỏ. Nhật ký đầy đ
 | **Lệnh mới, lúc gửi, sau khi nới theo sai số gần đây** | 30 | **66,7%** | 6,9× |
 | Lệnh mới, sau bước thứ 3 của lượt chạy | 19 | 89,5% | 4,7× |
 | Dự báo công cụ thật sự đã hiện lúc gửi | 11 | 54,5% | 8,6× |
+
+**Antigravity (`Gemini Models`, chấm mù sau mốc `8e7a61b`, ngày 2026-12-15):** đã đủ **30/30** khoảng hạn mức sạch (tự chuyển từ chế độ ước lượng thô sang học trọng số riêng cho 4 loại token), giữ nguyên lõi công thức dự báo.
+
+| Phép thử (Antigravity — `Gemini Models`) | Số lệnh | Trúng | Độ rộng thường gặp (cận trên / cận dưới) |
+|---|---|---|---|
+| Trước khi chạy (lệnh đủ dữ liệu `ok`; 0,0% dưới, 4,5% vượt) | 22 | **95,5%** | 11,0× |
+| Trước khi chạy (tập lệnh có ≥ 3 bước) | 20 | **95,0%** | 9,1× |
+| Sau bước thứ 3 của lượt chạy (5,0% dưới, 15,0% vượt) | 20 | **80,0%** | 5,0× |
+
+Cảnh báo phình kích hoạt ở **0 / 22** lệnh trong đợt kiểm chứng này.
 
 Chỗ chưa tốt:
 

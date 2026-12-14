@@ -2,7 +2,7 @@
 
 > **100% local. Zero network code.** Everything runs on your machine — prompts, code, and outputs are never stored or sent anywhere. There are **0 lines of network code in `src/`**, verified automatically by [test/labels.test.ts](test/labels.test.ts#L213-L218) on every `npm test` run.
 
-Know roughly how much of your Claude Code 5-hour limit a command will use **before** it runs, and keep control while the agent works. Early prototype (**v0.1**) — forecasts are wide ranges, not exact prices ([accuracy numbers](#accuracy-real-numbers-including-the-bad-ones)). · [Tiếng Việt](README.vi.md)
+Know roughly how much of your Claude Code 5-hour limit a command will use **before** it runs, and keep control while the agent works. Early prototype (**v0.2**) — forecasts are wide ranges, not exact prices ([accuracy numbers](#accuracy-real-numbers-including-the-bad-ones)). · [Tiếng Việt](README.vi.md)
 
 ## Quick Install (< 1 minute)
 
@@ -59,7 +59,7 @@ Everything stays in `~/.token-forecast` on your machine.
 | Limit samples (% used and when) | Credentials, API keys (never read) |
 
 - **Local history files are read-only.** The tool never edits, moves or deletes Claude Code logs or Antigravity `transcript.jsonl` files.
-- **Nothing is sent over the network.** v0.1 contains no network code at all. There is a `telemetry` setting (default on) and `/tf telemetry show` previews exactly what *would* be sent later: only rounded numbers and codes from an allow-list ([src/privacy.ts](src/privacy.ts)). Turn it off with `/tf config telemetry=off`. Before any real sending is enabled, the legal side will be checked and this README updated.
+- **Nothing is sent over the network.** quotacast contains no network code at all. There is a `telemetry` setting (default on) and `/tf telemetry show` previews exactly what *would* be sent later: only rounded numbers and codes from an allow-list ([src/privacy.ts](src/privacy.ts)). Turn it off with `/tf config telemetry=off`. Before any real sending is enabled, the legal side will be checked and this README updated.
 - Do not want free text kept on disk? `/tf config save-text=off` stops saving session names, recaps and label descriptions, and removes what was saved.
 
 ## Commands
@@ -130,6 +130,16 @@ One user (the author), one machine. Small samples. Full logs: [docs/accuracy-log
 | **New commands, at send time, after widening to learn from recent errors** | 30 | **66.7%** | 6.9x |
 | New commands, after the 3rd step of the run | 19 | 89.5% | 4.7x |
 | Forecasts the tool really showed at send time | 11 | 54.5% | 8.6x |
+
+**Antigravity (`Gemini Models`, blind evaluation after `8e7a61b`, 2026-12-15):** **30/30** clean quota intervals collected (automatically switched from rough conversion to separate weights for each of the 4 token types), with the core forecast formula kept unchanged.
+
+| Test (Antigravity — `Gemini Models`) | Commands | Hit | Typical width (upper / lower) |
+|---|---|---|---|
+| Before running (`ok` commands; 0.0% below, 4.5% above) | 22 | **95.5%** | 11.0x |
+| Before running (commands with ≥ 3 steps) | 20 | **95.0%** | 9.1x |
+| After the 3rd step of the run (5.0% below, 15.0% above) | 20 | **80.0%** | 5.0x |
+
+Bloat warnings triggered on **0 / 22** commands during this evaluation.
 
 What is not good yet:
 

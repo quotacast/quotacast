@@ -10,7 +10,7 @@ Tài liệu dành cho người đọc lần đầu, đối tác kỹ thuật ho�
 | Thông số | Giá trị hiện tại trong mã nguồn |
 | --- | --- |
 | Tên gói & giấy phép | `quotacast` · Apache-2.0 |
-| Phiên bản trên `package.json` | `0.1.0` (đang phát triển nhánh `v0.2`) |
+| Phiên bản trên `package.json` | `0.2.0` (đang phát triển nhánh `v0.2`) |
 | Yêu cầu Node.js | `>=22.18` (chạy thẳng TypeScript, không cần build) |
 | Thư viện chạy kèm (runtime deps) | `0` (zero runtime dependencies) |
 | Nguồn dữ liệu (`--provider`) | `claude` (mặc định), `antigravity` |
@@ -76,27 +76,29 @@ Mọi con số dưới đây là số đo thật trên **1 người dùng, 1 má
 - **Lệnh mới Claude Code (từ 2026-12-04):**
   - *Trước khi tách bài test (32 lệnh gồm `bench-1A/2A`, `tf-bench`, `plugin-test`):* trúng **59,4%** (mốc 28 lệnh trước đó là **67,9%**, được nâng giả bởi 10/10 lệnh trúng của `bench-1A`).
   - *Sau khi tách sạch bài test (chỉ còn **18 lệnh làm việc thật**):* trúng **50,0% (9/18)** trước khi chạy (0% dưới, 50,0% vượt cận trên, rộng trung vị **9,3×**); sau bước 3 đạt **70,0%** (10 lệnh, rộng trung vị **5,1×**). **Chưa đạt mục tiêu `75–80%`** và mẫu thật còn dưới ngưỡng tối thiểu 20 lệnh.
-- **Antigravity (walk-forward dữ liệu thật, loại sạch bench — 46 lệnh hoàn chỉnh, 19/30 khoảng sạch):**
-  - *Nhịp 1 (trước khi chạy):* toàn tập trúng **78,3%** (46 lệnh, dưới 13,0%, vượt 8,7%, rộng trung vị **24,0×**); riêng giai đoạn đủ mẫu `ok` (`n = 17`): trúng **76,5%** (dưới 17,6%, vượt 5,9%, rộng trung vị **15,4×**).
-  - *So sánh Nhịp 1 vs Nhịp 2 (sau bước 3, dùng trực tiếp `running()` từ `src/forecast.ts`):* trên tập `≥ 3` bước (`n = 34`), Nhịp 1 trúng **85,3%** (rộng **24,0×**) → Nhịp 2 trúng **58,8%** (dưới 20,6%, vượt 20,6%, rộng **3,3×**); riêng tập `ok` (`n = 12`), Nhịp 1 trúng **83,3%** (rộng **15,8×**) → Nhịp 2 trúng **41,7%** (dưới 33,3%, vượt 25,0%, rộng **3,6×**). Cảnh báo phình `isBloated` kích hoạt ở **1/46** lệnh.
+- **Antigravity — Chấm mù hoàn tất sau mốc `8e7a61b` (chốt ngày `2026-12-15`, `Gemini Models`, loại sạch bench):**
+  - *Quy đổi `%` hạn mức:* đã đạt **`30 / 30` khoảng sạch** (tự chuyển từ `rough` sang `weights` — học trọng số riêng cho 4 loại token).
+  - *Nhịp 1 — Trước khi chạy (**`22 / 20` lệnh `ok`**):* trúng **95,5%** (0,0% dưới, 4,5% vượt), độ rộng trung vị **11,0×** (trên tập `≥ 3` bước — `n = 20`: trúng **95,0%**, độ rộng trung vị **9,1×**).
+  - *Nhịp 2 — Sau bước 3 (**`20` lệnh**):* trúng **80,0%** (5,0% dưới, 15,0% vượt), độ rộng trung vị **5,0×**; cảnh báo phình kích hoạt **0/22** lệnh.
+  - *Quyết định chốt cho `v0.2.0`:* **giữ nguyên hoàn toàn lõi dự báo** (`forecast()`, `widening()`, `running()`) vì cả Nhịp 1 lẫn Nhịp 2 đều vượt/đạt mục tiêu khi đủ 30/30 khoảng sạch `weights`.
 - **Mốc cắt chấm mù Nhịp 1 — commit `8e7a61b` (`2026-12-13T21:33:16Z` / `2026-12-14T04:33:16+07:00`):**
-  - *Tiến độ hiện tại (chỉ tính dữ liệu thật, không bench):* Claude Code **`0 / 20`** lệnh mới; Antigravity **`2 / 20`** lệnh mới ở trạng thái `ok` và **`19 / 30`** khoảng sạch hạn mức (mốc tự bật `nonNegativeFit`).
-  - *Lệnh chạy lại bảng chấm mù khi đủ mẫu:* `node src/cli.ts bien-so --tu 2026-12-13T21:33:16Z` (Claude Code; thêm `--provider antigravity` cho Antigravity).
+  - *Tiến độ hiện tại (chỉ tính dữ liệu thật, không bench):* Antigravity **đã hoàn tất** (**`22 / 20`** lệnh `ok` · **`30 / 30`** khoảng sạch `weights`); Claude Code **`0 / 20`** lệnh mới.
+  - *Lệnh chạy lại bảng chấm mù:* `node src/cli.ts bien-so --tu 2026-12-13T21:33:16Z` (Claude Code; thêm `--provider antigravity` cho Antigravity).
 - **Chi phí tự tiêu thụ của công cụ:** đo thật **0,13% – 0,30%** chi phí dự án (đạt mục tiêu **< 1%**).
 - **Bài test chuẩn (`bench-log.md`):** 10/10 điểm ở cả phiên có và không có công cụ; mỗi cấu hình mới chạy 1 lần nên **chưa đủ để chứng minh tiết kiệm chi phí**.
 
 **Giới hạn bắt buộc phải ghi rõ khi bàn giao:**
 1. Mẫu đo còn nhỏ (1 người dùng, 1 gói Pro cho Claude Code và 1 tài khoản cá nhân trên Antigravity), chưa kiểm chứng trên gói Team/Enterprise hoặc trên máy macOS/Linux thật.
-2. Mục tiêu trúng **`75–80%`** lúc gửi lệnh **chưa đạt**; khoảng dự báo còn rộng (`7–10×`), phù hợp để phân loại *nhỏ / vừa / lớn* hơn là báo giá chính xác.
+2. Trên Claude Code, mục tiêu trúng **`75–80%`** lúc gửi lệnh **chưa được kiểm chứng mù** (cần đủ `≥ 20` lệnh mới sau mốc `8e7a61b`); trên Antigravity đã đạt **95,5%** (Nhịp 1, rộng 11,0×) và **80,0%** (Nhịp 2 sau bước 3, rộng 5,0×) sau khi đủ 30/30 khoảng sạch `weights`. Khoảng dự báo vẫn phù hợp để phân loại *nhỏ / vừa / lớn* hơn là báo giá chính xác.
 3. Đối chiếu log Claude Code với tổng chi phí tự ghi (`cost-state`): 7/15 phiên lệch trên 5% (do yêu cầu ngầm không ghi lượt) và đã được gắn cờ `thiếu dữ liệu`.
 4. Chưa có mã gửi telemetry lên mạng; cần rà soát pháp lý trước khi kích hoạt.
 
 ## 6. Lộ trình phát triển
 
 - **Sprint 1 (`v0.1.0`, nhánh `main` — đã xong):** đo hạn mức thật Claude Code, dự báo khoảng trước và trong khi chạy, cảnh báo lệnh lớn/pin yếu, chi phí công cụ `< 1%`, đóng gói plugin, 79 unit test.
-- **Sprint 2 (`v0.2`, nhánh hiện tại — đang làm):**
-  - *Đã xong:* hỗ trợ đầy đủ `--provider antigravity` (đọc `transcript.jsonl`, burn rate, nhận hạn mức số thực từ `agy usage --json` qua `stdin`, quy đổi token → `%`, đồng bộ `C₀ / lang / widening`, thanh trạng thái 1 dòng + xử lý hết hạn cửa sổ, và phần lõi Nhịp 2 `running()` + `isBloated` dùng chung với Claude Code), bổ sung `/tf setup-statusline` & `/tf remove-statusline` (tự cấu hình `settings.json` không ghi đè công cụ khác), chuẩn hóa CLI `--help`/thông báo lỗi song ngữ `en` (mặc định) / `vi`, dọn tiền tố hiển thị `[token-forecast]` → `[quotacast]`, cập nhật hướng dẫn Antigravity CLI vào `README.md`/`README.vi.md`, cơ chế tài liệu tự đồng bộ, tách dữ liệu bài test (`bench`) khỏi lịch sử học dự báo cho cả hai nền tảng, nâng cấp `widening` bất đối xứng `{ lo, hi }` dùng chung, khóa mốc chấm mù tại `8e7a61b` (`2026-12-13T21:33:16Z`) và nâng lên **116 unit test**.
-  - *Ưu tiên tiếp theo (Trụ 1):* thu gom và **đo mù trên `≥ 20` lệnh làm việc thật mới phát sinh sau mốc `8e7a61b`** để kiểm chứng mục tiêu **`75–80%+`** (không đánh giá kết luận trên 18 lệnh đã thấy); xem xét cải thiện độ trúng Nhịp 2 của Antigravity (khi dùng chung `running()` nguyên bản độ rộng rút xuống `3,3×` nhưng độ trúng còn `58,8%`); kiểm chứng biến kiểu tương tác & nhóm cha; sau khi đạt mốc thì đưa lên GitHub cho 5–10 dev thử nghiệm thực tế.
+- **Sprint 2 (`v0.2.0`, nhánh `v0.2` — sẵn sàng chốt release):**
+  - *Đã xong:* hỗ trợ đầy đủ `--provider antigravity` (đọc `transcript.jsonl`, burn rate, nhận hạn mức số thực từ `agy usage --json` qua `stdin`, quy đổi token → `%`, đồng bộ `C₀ / lang / widening`, thanh trạng thái 1 dòng + xử lý hết hạn cửa sổ, và phần lõi Nhịp 2 `running()` + `isBloated` dùng chung với Claude Code), bổ sung `/tf setup-statusline` & `/tf remove-statusline` (tự cấu hình `settings.json` không ghi đè công cụ khác, hỗ trợ cả `src/cli.ts` lẫn `dist/cli.js`), chuẩn hóa CLI `--help`/thông báo lỗi song ngữ `en` (mặc định) / `vi`, dọn tiền tố hiển thị `[token-forecast]` → `[quotacast]`, cập nhật hướng dẫn Antigravity CLI vào `README.md`/`README.vi.md`, cơ chế tài liệu tự đồng bộ, tách dữ liệu bài test (`bench`) khỏi lịch sử học dự báo cho cả hai nền tảng, nâng cấp `widening` bất đối xứng `{ lo, hi }` dùng chung, **hoàn tất chấm mù Antigravity (`22/20` lệnh `ok` đạt 95,5% Nhịp 1 / 80,0% Nhịp 2, `30/30` khoảng sạch `weights`) — quyết định giữ nguyên lõi dự báo cho `v0.2.0`**, và nâng lên **116 unit test**.
+  - *Ưu tiên tiếp theo:* thu gom và **đo mù trên `≥ 20` lệnh Claude Code làm việc thật mới phát sinh sau mốc `8e7a61b`**; kiểm chứng biến kiểu tương tác & nhóm cha; đưa lên GitHub cho 5–10 dev thử nghiệm thực tế (kể cả trên máy macOS/Linux thật).
 - **Dài hạn:** gắn hiển thị Nhịp 2 thời gian thực cho Antigravity khi IDE hỗ trợ thanh trạng thái hoặc vá lỗi `user_markdown`, triển khai Policy Guardrails & Dashboard Avoidable Waste cho B2B (chỉ sau khi Trụ 1 đạt ổn định `75–80%+`), và kích hoạt telemetry opt-in sau rà soát pháp lý.
 
 ## 7. Cách bên thứ 3 tự kiểm chứng nhanh

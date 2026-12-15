@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+- Split Antigravity CLI support into a dedicated repository (`quotacast-antigravity`) so `quotacast` focuses exclusively on the Claude Code plugin & CLI, keeping all shared `v0.2.0` upgrades (bilingual `en`/`vi` CLI, `[quotacast]` prefix, build-safe `/tf setup-statusline`, `docs:sync`, Claude Code bench isolation, and **94 unit tests**).
+
 ## [0.2.0] - 2026-12-15
 
 ### Added

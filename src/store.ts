@@ -48,7 +48,7 @@ export async function scrubStore(store: string) {
   await save(store, await readDigests(store));
 }
 
-/** Ghi bản tóm tắt mọi phiên từ một báo cáo lịch sử bất kỳ (Claude Code hoặc Antigravity). */
+/** Ghi bản tóm tắt mọi phiên từ một báo cáo lịch sử. */
 export async function learnReport(report: Report, store: string): Promise<Digest[]> {
   const list = digests(report);
   await save(store, list);

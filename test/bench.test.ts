@@ -5,10 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { readAntigravityHistory } from '../src/antigravity.ts';
-import { parseAgUsage, readAgSamples, saveAgSample } from '../src/antigravity-quota.ts';
-import { agIntervals, forecastAgNext, learnAgConversion } from '../src/antigravity-status.ts';
-import { BENCH_MARKER_FILE, isBenchEnv, isBenchName, isBenchRecord } from '../src/bench.ts';
+import { isBenchEnv, isBenchName, isBenchRecord } from '../src/bench.ts';
 import { experimentText, NEW_SINCE, overallNew } from '../src/experiment.ts';
 import { forecast, startOf, startStats, typical } from '../src/forecast.ts';
 import { readHistory } from '../src/history.ts';
@@ -114,60 +111,11 @@ test('bench (Claude Code): dữ liệu bench cực đoan không làm lệch star
   }
 });
 
-test('bench (Antigravity): hội thoại gắn .quotacast-bench hoặc tên bench-* không làm lệch forecastAgNext', async () => {
-  const root = await mkdtemp(path.join(tmpdir(), 'tf-bench-ag-'));
-  try {
-    const writeConv = async (convId: string, startMin: number, count: number, stepsPerCmd: number, c0: number, marker = false) => {
-      const convDir = path.join(root, convId);
-      const logsDir = path.join(convDir, '.system_generated', 'logs');
-      await mkdir(logsDir, { recursive: true });
-      if (marker) await writeFile(path.join(convDir, BENCH_MARKER_FILE), 'bench\n', 'utf8');
-      const rows: string[] = [];
-      let idx = 0;
-      for (let i = 0; i < count; i++) {
-        const m = startMin + i * 5;
-        rows.push(JSON.stringify({ step_index: idx++, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: atMin(m), content: 'kiểm tra giúp tôi' }));
-        for (let k = 0; k < stepsPerCmd; k++) {
-          rows.push(JSON.stringify({
-            step_index: idx++, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE',
-            created_at: atMin(m + k * 0.1 + 0.05), model: 'gemini-4-neon-high',
-            input_tokens: k === 0 ? c0 : 2000,
-            cache_read_tokens: k === 0 ? 0 : c0 + (k - 1) * 2000,
-            output_tokens: 400,
-          }));
-        }
-      }
-      await writeFile(path.join(logsDir, 'transcript.jsonl'), rows.join('\n') + '\n', 'utf8');
-    };
-
-    // Lịch sử thật: 10 lệnh nhẹ (C₀ = 15k, N = 2).
-    await writeConv('11111111-real-0001', 0, 10, 2, 15_000, false);
-    const conv = { method: 'rough' as const, points: 3, perMillionTokens: 1.0 };
-    const cleanReport = await readAntigravityHistory(root);
-    const fcClean = forecastAgNext(cleanReport, 'Gemini Models', conv, new Date(atMin(100)), 20, { conversationId: 'conv-new' })!;
-
-    // Thêm 2 hội thoại bench cực nặng (1 bằng tên bench-1A, 1 bằng file .quotacast-bench).
-    await writeConv('bench-1A', 1, 15, 30, 500_000, false);
-    await writeConv('22222222-marked-bench', 2, 15, 25, 450_000, true);
-
-    const mixedReport = await readAntigravityHistory(root);
-    const fcMixed = forecastAgNext(mixedReport, 'Gemini Models', conv, new Date(atMin(100)), 20, { conversationId: 'conv-new' })!;
-
-    assert.equal(fcMixed.c0, fcClean.c0);
-    assert.equal(fcMixed.commands, fcClean.commands);
-    assert.equal(fcMixed.lo, fcClean.lo);
-    assert.equal(fcMixed.hi, fcClean.hi);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
-test('bench (hạn mức): mốc hạn mức gắn bench:true bị loại khỏi lịch sử thật ở cả Claude Code và Antigravity', async () => {
+test('bench (hạn mức): mốc hạn mức gắn bench:true bị loại khỏi lịch sử thật của Claude Code', async () => {
   const store = await mkdtemp(path.join(tmpdir(), 'tf-bench-quota-'));
   try {
     const now = new Date(BASE);
     const resetSec = Math.floor((BASE + 4 * 3_600_000) / 1000);
-    const resetIso = new Date(resetSec * 1000).toISOString();
 
     // Claude Code: ghi 1 mốc thật (20%) và 1 mốc bench (95%).
     const realClaude = parseStatus(JSON.stringify({ rate_limits: { five_hour: { used_percentage: 20, resets_at: resetSec } } }), now)!;
@@ -180,34 +128,6 @@ test('bench (hạn mức): mốc hạn mức gắn bench:true bị loại khỏi
     assert.equal(claudeReal.length, 1);
     assert.equal(current(claudeReal, 'fiveHour', now)!.used, 20);
     assert.equal((await readSamples(store, { includeBench: true })).length, 2);
-
-    // Antigravity: ghi 2 mốc thật (5% -> 6%) và 1 mốc bench (90%) ở giữa.
-    const makeAg = (rem: number) => JSON.stringify({
-      status: 'SUCCESS',
-      command: { data: { groups: [{ name: 'Gemini Models', buckets: [{ id: 'gemini-5h', window: '5h', remaining_fraction: rem, reset_time: resetIso }] }] } },
-    });
-    const ag1 = parseAgUsage(makeAg(0.95), now)!;
-    const agBench = parseAgUsage(makeAg(0.10), new Date(BASE + 30_000), { bench: true })!;
-    const ag2 = parseAgUsage(makeAg(0.94), new Date(BASE + 120_000))!;
-    await saveAgSample(store, ag1);
-    await saveAgSample(store, agBench);
-    await saveAgSample(store, ag2);
-
-    const agReal = await readAgSamples(store);
-    assert.equal(agReal.length, 2);
-    assert.equal((await readAgSamples(store, { includeBench: true })).length, 3);
-
-    // Kiểm tra agIntervals cũng tự lọc mốc bench nếu truyền mảng lẫn vào bộ nhớ.
-    const turns = [{
-      time: new Date(BASE + 60_000).toISOString(), usd: 0, key: 'k1', sessionId: 's1', commandId: 'c1',
-      model: 'gemini-4-neon-high', usage: { input: 100_000, output: 10_000, write5m: 0, write1h: 0, read: 890_000, webSearches: 0 },
-    }];
-    const spans = agIntervals([ag1, agBench, ag2], turns, 'Gemini Models');
-    assert.equal(spans.length, 1);
-    assert.ok(Math.abs(spans[0]!.rise - 1.0) < 1e-6);
-    const conv = learnAgConversion(spans);
-    assert.equal(conv.method, 'rough');
-    if (conv.method === 'rough') assert.ok(Math.abs(conv.perMillionTokens - 1.0) < 1e-6);
   } finally {
     await rm(store, { recursive: true, force: true });
   }
